@@ -28,7 +28,7 @@ services:
       db:
         condition: service_healthy
     environment:
-      # The app does not read this yet. The database step uses it.
+      # The app does not start without a valid value.
       DATABASE_URL: postgresql+psycopg://stillwater:stillwater@db:5432/stillwater
     ports:
       - "127.0.0.1:8000:8000"
