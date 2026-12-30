@@ -1,0 +1,19 @@
+# The development image of the frontend.
+# Compose mounts the frontend folder over /app, so a change in the code shows at once.
+FROM node:24-slim
+
+# Corepack installs the pnpm version that package.json pins.
+RUN corepack enable
+
+WORKDIR /app
+
+# Install the dependencies first. Docker builds this layer again only when they change.
+COPY package.json pnpm-lock.yaml ./
+RUN pnpm install --frozen-lockfile
+
+COPY . .
+
+EXPOSE 5173
+
+# Install a changed lock file at start. Then run the Vite dev server for all network interfaces.
+CMD ["sh", "-c", "pnpm install --frozen-lockfile && pnpm dev --host 0.0.0.0"]
