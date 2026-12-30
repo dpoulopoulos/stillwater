@@ -65,7 +65,7 @@ def test_parallel_first_requests_use_one_engine(monkeypatch: pytest.MonkeyPatch)
     monkeypatch.setattr(database, "create_engine", slow_create_engine)
 
     with TestClient(app) as client, ThreadPoolExecutor(max_workers=10) as executor:
-        responses = list(executor.map(client.get, ["/health"] * 10))
+        responses = list(executor.map(client.get, ["/api/health"] * 10))
 
     assert [response.status_code for response in responses] == [200] * 10
     assert len(engines) == 1
@@ -73,7 +73,7 @@ def test_parallel_first_requests_use_one_engine(monkeypatch: pytest.MonkeyPatch)
 
 def test_app_closes_the_connections_when_it_stops() -> None:
     with TestClient(app) as client:
-        client.get("/health")
+        client.get("/api/health")
         pool = database.get_engine().pool
         assert isinstance(pool, QueuePool)
         assert pool.checkedin() == 1

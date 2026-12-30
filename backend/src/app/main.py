@@ -3,7 +3,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
-from app.api.routes import health
+from app.api.router import api_router
 from app.database import get_engine
 
 
@@ -18,4 +18,4 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 
 app = FastAPI(title="stillwater", lifespan=lifespan)
-app.include_router(health.router)
+app.include_router(api_router)

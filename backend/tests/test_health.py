@@ -36,14 +36,14 @@ def proxy(monkeypatch: pytest.MonkeyPatch) -> Iterator[SilentProxy]:
 
 
 def test_health_answers_ok(client: TestClient) -> None:
-    response = client.get("/health")
+    response = client.get("/api/health")
 
     assert response.status_code == 200
     assert response.json() == {"status": "ok"}
 
 
 def test_health_answers_ok_after_the_database_drops_the_connection(client: TestClient) -> None:
-    assert client.get("/health").status_code == 200
+    assert client.get("/api/health").status_code == 200
 
     # The pool holds the connection that /health used, so the next session of the app gets the same one.
     for session in get_session():
@@ -54,7 +54,7 @@ def test_health_answers_ok_after_the_database_drops_the_connection(client: TestC
     with Session(engine) as session:
         assert session.exec(select(func.pg_terminate_backend(app_pid, 5000))).one()
 
-    response = client.get("/health")
+    response = client.get("/api/health")
 
     assert response.status_code == 200
     assert response.json() == {"status": "ok"}
@@ -70,7 +70,7 @@ def test_health_answers_503_when_the_database_is_down(client: TestClient) -> Non
 
     app.dependency_overrides[get_session] = session_without_database
     try:
-        response = client.get("/health")
+        response = client.get("/api/health")
     finally:
         app.dependency_overrides.clear()
 
@@ -82,34 +82,40 @@ def test_health_answers_503_when_a_new_connection_gets_no_answer(client: TestCli
     proxy.silent.set()
 
     start = time.monotonic()
-    response = client.get("/health")
+    response = client.get("/api/health")
 
     assert response.status_code == 503
     assert time.monotonic() - start < 10
 
 
 def test_health_answers_503_when_a_pooled_connection_gets_no_answer(client: TestClient, proxy: SilentProxy) -> None:
-    assert client.get("/health").status_code == 200  # The pool now holds a connection.
+    assert client.get("/api/health").status_code == 200  # The pool now holds a connection.
     proxy.silent.set()
 
     start = time.monotonic()
-    response = client.get("/health")
+    response = client.get("/api/health")
 
     assert response.status_code == 503
     assert time.monotonic() - start < 10
 
     proxy.silent.clear()
-    assert client.get("/health").status_code == 200
+    assert client.get("/api/health").status_code == 200
 
 
 def test_health_answers_503_when_the_pool_has_no_free_connection(client: TestClient, proxy: SilentProxy) -> None:
     held = [get_engine().connect() for _ in range(15)]  # The pool size, plus the overflow.
     try:
         start = time.monotonic()
-        response = client.get("/health")
+        response = client.get("/api/health")
     finally:
         for connection in held:
             connection.close()
 
     assert response.status_code == 503
     assert time.monotonic() - start < 10
+
+
+def test_health_is_not_at_the_root(client: TestClient) -> None:
+    response = client.get("/health")
+
+    assert response.status_code == 404
