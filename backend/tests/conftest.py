@@ -1,6 +1,7 @@
 import os
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from typing import Annotated
+from urllib.parse import urlsplit
 
 import httpx2
 import pytest
@@ -96,6 +97,21 @@ def browser(google: FakeGoogle, monkeypatch: pytest.MonkeyPatch) -> TestClient:
     # The address is HTTPS, or the browser does not send the cookie back. Without `with`, the app
     # does not start, so the test needs no database.
     return TestClient(test_app, base_url="https://testserver", follow_redirects=False)
+
+
+@pytest.fixture
+def sign_in(browser: TestClient, google: FakeGoogle) -> Callable[[], httpx2.Response]:
+    """Give a test a function that does a full sign-in: the app, then Google, then the app again.
+
+    The function returns the last answer of the app.
+    """
+
+    def do_sign_in() -> httpx2.Response:
+        to_google = browser.get("/api/auth/google/login")
+        back_to_the_app = urlsplit(google.sign_in(to_google.headers["location"]))
+        return browser.get(f"{back_to_the_app.path}?{back_to_the_app.query}")
+
+    return do_sign_in
 
 
 @pytest.fixture
