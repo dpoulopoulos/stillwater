@@ -67,3 +67,37 @@ def test_settings_read_session_https_only(monkeypatch: pytest.MonkeyPatch) -> No
     settings = Settings()
 
     assert settings.session_https_only is False
+
+
+def test_settings_error_does_not_show_the_other_values(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Without the rule in the settings, the text of an error has the first 25 characters of the
+    # other values. The session secret is the first value, so its first 5 characters are there.
+    monkeypatch.setenv("SESSION_SECRET", "s3cr3")
+    monkeypatch.delenv("GOOGLE_CLIENT_SECRET")
+
+    with pytest.raises(ValidationError) as raised:
+        Settings()
+
+    assert "s3cr3" not in str(raised.value)
+    assert "input_value" not in str(raised.value)
+
+
+def test_settings_read_the_google_client(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("GOOGLE_CLIENT_ID", "a-client-id.apps.googleusercontent.com")
+    monkeypatch.setenv("GOOGLE_CLIENT_SECRET", "a-client-secret")
+    monkeypatch.setenv("GOOGLE_REDIRECT_URI", "http://localhost:8000/api/auth/google/callback")
+
+    settings = Settings()
+
+    assert settings.google_client_id == "a-client-id.apps.googleusercontent.com"
+    assert settings.google_client_secret.get_secret_value() == "a-client-secret"
+    assert settings.google_redirect_uri == "http://localhost:8000/api/auth/google/callback"
+    assert "a-client-secret" not in repr(settings)
+
+
+@pytest.mark.parametrize("variable", ["GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "GOOGLE_REDIRECT_URI"])
+def test_settings_need_each_value_of_the_google_client(monkeypatch: pytest.MonkeyPatch, variable: str) -> None:
+    monkeypatch.delenv(variable, raising=False)
+
+    with pytest.raises(ValidationError, match=variable.lower()):
+        Settings()

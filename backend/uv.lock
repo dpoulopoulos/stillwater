@@ -76,6 +76,8 @@ dependencies = [
 
 [package.dev-dependencies]
 dev = [
+    { name = "httpx2" },
+    { name = "joserfc" },
     { name = "mypy" },
     { name = "pytest" },
     { name = "ruff" },
@@ -93,6 +95,8 @@ requires-dist = [
 
 [package.metadata.requires-dev]
 dev = [
+    { name = "httpx2", specifier = ">=2.18.4" },
+    { name = "joserfc", specifier = ">=1.8.0" },
     { name = "mypy", specifier = ">=2.5.0" },
     { name = "pytest", specifier = ">=9.2.0" },
     { name = "ruff", specifier = ">=0.17.8" },
