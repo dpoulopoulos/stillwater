@@ -17,5 +17,13 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     get_engine.cache_clear()
 
 
-app = FastAPI(title="stillwater", lifespan=lifespan)
+app = FastAPI(
+    title="stillwater",
+    lifespan=lifespan,
+    # The docs are below /api too, so the backend uses no path outside /api.
+    docs_url="/api/docs",
+    redoc_url="/api/redoc",
+    openapi_url="/api/openapi.json",
+    swagger_ui_oauth2_redirect_url="/api/docs/oauth2-redirect",
+)
 app.include_router(api_router)
