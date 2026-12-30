@@ -1,13 +1,33 @@
 from collections.abc import Iterator
 
 from fastapi.testclient import TestClient
-from sqlmodel import Session, create_engine
+from sqlalchemy import NullPool
+from sqlmodel import Session, create_engine, func, select
 
 from app.database import get_session
 from app.main import app
+from app.settings import get_settings
 
 
 def test_health_answers_ok(client: TestClient) -> None:
+    response = client.get("/health")
+
+    assert response.status_code == 200
+    assert response.json() == {"status": "ok"}
+
+
+def test_health_answers_ok_after_the_database_drops_the_connection(client: TestClient) -> None:
+    assert client.get("/health").status_code == 200
+
+    # The pool holds the connection that /health used, so the next session of the app gets the same one.
+    for session in get_session():
+        app_pid = session.exec(select(func.pg_backend_pid())).one()
+
+    # End that connection only, because the database can have other clients. The call waits until it is gone.
+    engine = create_engine(get_settings().database_url, poolclass=NullPool)
+    with Session(engine) as session:
+        assert session.exec(select(func.pg_terminate_backend(app_pid, 5000))).one()
+
     response = client.get("/health")
 
     assert response.status_code == 200
