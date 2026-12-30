@@ -10,7 +10,7 @@ from sqlmodel import Session, create_engine, func, select
 from app import database
 from app.database import get_engine, get_session
 from app.main import app
-from app.settings import get_settings
+from app.settings import get_database_settings
 from tests.silent_proxy import SilentProxy
 
 
@@ -25,14 +25,14 @@ def proxy(monkeypatch: pytest.MonkeyPatch) -> Iterator[SilentProxy]:
     with SilentProxy(url.host, url.port or 5432) as silent_proxy:
         proxy_url = url.set(host="127.0.0.1", port=silent_proxy.port)
         monkeypatch.setenv("DATABASE_URL", proxy_url.render_as_string(hide_password=False))
-        get_settings.cache_clear()
+        get_database_settings.cache_clear()
         get_engine.cache_clear()
         try:
             yield silent_proxy
         finally:
             get_engine().dispose()
             get_engine.cache_clear()
-            get_settings.cache_clear()
+            get_database_settings.cache_clear()
 
 
 def test_health_answers_ok(client: TestClient) -> None:
@@ -50,7 +50,7 @@ def test_health_answers_ok_after_the_database_drops_the_connection(client: TestC
         app_pid = session.exec(select(func.pg_backend_pid())).one()
 
     # End that connection only, because the database can have other clients. The call waits until it is gone.
-    engine = create_engine(get_settings().database_url, poolclass=NullPool)
+    engine = create_engine(get_database_settings().database_url, poolclass=NullPool)
     with Session(engine) as session:
         assert session.exec(select(func.pg_terminate_backend(app_pid, 5000))).one()
 

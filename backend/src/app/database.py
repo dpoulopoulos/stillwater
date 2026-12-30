@@ -9,7 +9,7 @@ from sqlalchemy import Dialect, Engine, event
 from sqlalchemy.pool import ConnectionPoolEntry
 from sqlmodel import Session, create_engine
 
-from app.settings import get_settings
+from app.settings import get_database_settings
 
 # The longest wait for a new connection to Postgres. psycopg does not accept less than 2.
 CONNECT_TIMEOUT_SECONDS = 3
@@ -54,7 +54,7 @@ def get_engine() -> Engine:
 
     The app makes it at the start, so no two requests can make one each.
     """
-    database_url = get_settings().database_url
+    database_url = get_database_settings().database_url
     # The engine tests a connection before each use, so a restart of Postgres does not break the app.
     try:
         engine = create_engine(

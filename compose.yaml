@@ -27,6 +27,12 @@ services:
     depends_on:
       db:
         condition: service_healthy
+    # The secrets and the settings of your machine. Copy .env.example to .env first.
+    # The file is optional here, so `docker compose up db` works without it for the tests.
+    # The backend does not start without its values.
+    env_file:
+      - path: .env
+        required: false
     environment:
       # The app does not start without a valid value.
       DATABASE_URL: postgresql+psycopg://stillwater:stillwater@db:5432/stillwater

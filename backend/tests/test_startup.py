@@ -12,16 +12,16 @@ from sqlmodel import create_engine
 
 from app import database
 from app.main import app
-from app.settings import get_settings
+from app.settings import get_database_settings
 
 
 @pytest.fixture(autouse=True)
 def fresh_caches() -> Iterator[None]:
     """Make each test read the settings and make the engine again."""
-    get_settings.cache_clear()
+    get_database_settings.cache_clear()
     database.get_engine.cache_clear()
     yield
-    get_settings.cache_clear()
+    get_database_settings.cache_clear()
     database.get_engine.cache_clear()
 
 
