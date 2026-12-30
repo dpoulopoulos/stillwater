@@ -8,6 +8,7 @@ authors = [
 ]
 requires-python = ">=3.14"
 dependencies = [
+    "alembic>=1.20.1",
     "fastapi[standard]>=0.170.4",
     "psycopg[binary]>=3.3.11",
     "pydantic-settings>=2.16.4",
@@ -47,3 +48,23 @@ plugins = ["pydantic.mypy"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.alembic]
+# The folder with the migration scripts. %(here)s is the folder of this file.
+script_location = "%(here)s/migrations"
+
+# The paths that Alembic adds to sys.path.
+prepend_sys_path = ["."]
+
+# Alembic runs these on each new migration file, so the file passes the lint and the format check.
+[[tool.alembic.post_write_hooks]]
+name = "ruff-check"
+type = "module"
+module = "ruff"
+options = "check --fix REVISION_SCRIPT_FILENAME"
+
+[[tool.alembic.post_write_hooks]]
+name = "ruff-format"
+type = "module"
+module = "ruff"
+options = "format REVISION_SCRIPT_FILENAME"
