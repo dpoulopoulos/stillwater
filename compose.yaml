@@ -1,0 +1,51 @@
+# Starts the app for development: Postgres, the backend and the frontend.
+# A change in the code shows in the running app, with no restart of Docker.
+# Do not use this file for production. The database password is a development value.
+name: stillwater
+
+services:
+  db:
+    image: postgres:19
+    environment:
+      POSTGRES_USER: stillwater
+      POSTGRES_PASSWORD: stillwater
+      POSTGRES_DB: stillwater
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - db-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U stillwater -d stillwater"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  backend:
+    build:
+      context: backend
+      dockerfile: Dockerfile.dev
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      # The app does not read this yet. The database step uses it.
+      DATABASE_URL: postgresql+psycopg://stillwater:stillwater@db:5432/stillwater
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - ./backend:/app
+
+  frontend:
+    build:
+      context: frontend
+      dockerfile: Dockerfile.dev
+    ports:
+      - "127.0.0.1:5173:5173"
+    volumes:
+      - ./frontend:/app
+      # Keep the packages of the container. The packages of the host are for another system.
+      - frontend-node-modules:/app/node_modules
+
+volumes:
+  db-data:
+  frontend-node-modules:
