@@ -1,12 +1,35 @@
+import os
+import time
 from collections.abc import Iterator
 
+import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import NullPool
+from sqlalchemy import NullPool, make_url
 from sqlmodel import Session, create_engine, func, select
 
-from app.database import get_session
+from app.database import get_engine, get_session
 from app.main import app
 from app.settings import get_settings
+from tests.silent_proxy import SilentProxy
+
+
+@pytest.fixture
+def proxy(monkeypatch: pytest.MonkeyPatch) -> Iterator[SilentProxy]:
+    """Point the app at a proxy in front of the database, with a new engine."""
+    url = make_url(os.environ["DATABASE_URL"])
+    assert url.host is not None
+
+    with SilentProxy(url.host, url.port or 5432) as silent_proxy:
+        proxy_url = url.set(host="127.0.0.1", port=silent_proxy.port)
+        monkeypatch.setenv("DATABASE_URL", proxy_url.render_as_string(hide_password=False))
+        get_settings.cache_clear()
+        get_engine.cache_clear()
+        try:
+            yield silent_proxy
+        finally:
+            get_engine().dispose()
+            get_engine.cache_clear()
+            get_settings.cache_clear()
 
 
 def test_health_answers_ok(client: TestClient) -> None:
@@ -50,3 +73,13 @@ def test_health_answers_503_when_the_database_is_down(client: TestClient) -> Non
 
     assert response.status_code == 503
     assert response.json() == {"detail": "The database does not answer."}
+
+
+def test_health_answers_503_when_a_new_connection_gets_no_answer(client: TestClient, proxy: SilentProxy) -> None:
+    proxy.silent.set()
+
+    start = time.monotonic()
+    response = client.get("/health")
+
+    assert response.status_code == 503
+    assert time.monotonic() - start < 10
