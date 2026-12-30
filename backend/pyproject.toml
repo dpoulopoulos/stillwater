@@ -7,7 +7,9 @@ authors = [
     { name = "Dimitris Poulopoulos", email = "dimitris.a.poulopoulos@gmail.com" }
 ]
 requires-python = ">=3.14"
-dependencies = []
+dependencies = [
+    "fastapi[standard]>=0.170.4",
+]
 
 [project.scripts]
 app = "app:main"
