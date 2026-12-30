@@ -1,20 +1,9 @@
-from collections.abc import Iterator
-
 import pytest
 from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
 from app.main import create_app
-from app.settings import get_settings
-
-
-@pytest.fixture(autouse=True)
-def fresh_settings() -> Iterator[None]:
-    """Make each test read the settings again."""
-    get_settings.cache_clear()
-    yield
-    get_settings.cache_clear()
 
 
 def session_cookie_of(app: FastAPI) -> str:

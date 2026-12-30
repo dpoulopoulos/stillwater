@@ -1,38 +1,14 @@
-import os
 import time
 from collections.abc import Iterator
 
-import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import NullPool, make_url
+from sqlalchemy import NullPool
 from sqlmodel import Session, create_engine, func, select
 
-from app import database
 from app.database import get_engine, get_session
 from app.main import app
 from app.settings import get_database_settings
 from tests.silent_proxy import SilentProxy
-
-
-@pytest.fixture
-def proxy(monkeypatch: pytest.MonkeyPatch) -> Iterator[SilentProxy]:
-    """Point the app at a proxy in front of the database, with a new engine and short limits."""
-    monkeypatch.setattr(database, "CONNECT_TIMEOUT_SECONDS", 2)  # The minimum of psycopg.
-    monkeypatch.setattr(database, "ANSWER_TIMEOUT_SECONDS", 1)
-    url = make_url(os.environ["DATABASE_URL"])
-    assert url.host is not None
-
-    with SilentProxy(url.host, url.port or 5432) as silent_proxy:
-        proxy_url = url.set(host="127.0.0.1", port=silent_proxy.port)
-        monkeypatch.setenv("DATABASE_URL", proxy_url.render_as_string(hide_password=False))
-        get_database_settings.cache_clear()
-        get_engine.cache_clear()
-        try:
-            yield silent_proxy
-        finally:
-            get_engine().dispose()
-            get_engine.cache_clear()
-            get_database_settings.cache_clear()
 
 
 def test_health_answers_ok(client: TestClient) -> None:
