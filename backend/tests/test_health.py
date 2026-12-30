@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import NullPool, make_url
 from sqlmodel import Session, create_engine, func, select
 
+from app import database
 from app.database import get_engine, get_session
 from app.main import app
 from app.settings import get_settings
@@ -15,7 +16,9 @@ from tests.silent_proxy import SilentProxy
 
 @pytest.fixture
 def proxy(monkeypatch: pytest.MonkeyPatch) -> Iterator[SilentProxy]:
-    """Point the app at a proxy in front of the database, with a new engine."""
+    """Point the app at a proxy in front of the database, with a new engine and short limits."""
+    monkeypatch.setattr(database, "CONNECT_TIMEOUT_SECONDS", 2)  # The minimum of psycopg.
+    monkeypatch.setattr(database, "ANSWER_TIMEOUT_SECONDS", 1)
     url = make_url(os.environ["DATABASE_URL"])
     assert url.host is not None
 
@@ -83,3 +86,17 @@ def test_health_answers_503_when_a_new_connection_gets_no_answer(client: TestCli
 
     assert response.status_code == 503
     assert time.monotonic() - start < 10
+
+
+def test_health_answers_503_when_a_pooled_connection_gets_no_answer(client: TestClient, proxy: SilentProxy) -> None:
+    assert client.get("/health").status_code == 200  # The pool now holds a connection.
+    proxy.silent.set()
+
+    start = time.monotonic()
+    response = client.get("/health")
+
+    assert response.status_code == 503
+    assert time.monotonic() - start < 10
+
+    proxy.silent.clear()
+    assert client.get("/health").status_code == 200

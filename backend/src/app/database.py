@@ -1,9 +1,12 @@
 from collections.abc import Iterator
 from functools import lru_cache
-from typing import Annotated
+from typing import Annotated, Any
 
+import psycopg
 from fastapi import Depends
-from sqlalchemy import Engine
+from psycopg.abc import PQGen
+from sqlalchemy import Dialect, Engine, event
+from sqlalchemy.pool import ConnectionPoolEntry
 from sqlmodel import Session, create_engine
 
 from app.settings import get_settings
@@ -12,6 +15,35 @@ from app.settings import get_settings
 CONNECT_TIMEOUT_SECONDS = 3
 # Postgres stops a query that runs longer than this.
 STATEMENT_TIMEOUT_SECONDS = 3
+# The longest wait for an answer from Postgres. It is longer than the statement timeout, so that a
+# healthy server stops a slow query first, and the connection stays in use.
+ANSWER_TIMEOUT_SECONDS = 4
+
+
+class _Connection(psycopg.Connection[Any]):
+    """A connection that does not wait forever for a server that does not answer.
+
+    The other limits do not cover this: connect_timeout ends when the connection is open, and
+    statement_timeout needs a server that works.
+    """
+
+    def wait[T](self, gen: PQGen[T], interval: float = 0.1, timeout: float | None = None) -> T:
+        # psycopg runs each exchange with the server through this method.
+        if timeout is not None:
+            return super().wait(gen, interval, timeout)
+        try:
+            return super().wait(gen, interval, ANSWER_TIMEOUT_SECONDS)
+        except psycopg.errors._WaitTimeout as error:
+            # The state of the connection is unknown. SQLAlchemy discards a closed connection.
+            self.close()
+            raise psycopg.OperationalError("Postgres did not answer in time.") from error
+
+
+def _connect(
+    dialect: Dialect, record: ConnectionPoolEntry, args: list[Any], params: dict[str, Any]
+) -> psycopg.Connection[Any]:
+    """Open each connection of the engine with the class above."""
+    return _Connection.connect(*args, **params)
 
 
 @lru_cache
@@ -23,7 +55,7 @@ def get_engine() -> Engine:
     database_url = get_settings().database_url
     # The engine tests a connection before each use, so a restart of Postgres does not break the app.
     try:
-        return create_engine(
+        engine = create_engine(
             database_url,
             pool_pre_ping=True,
             connect_args={
@@ -37,6 +69,8 @@ def get_engine() -> Engine:
             f"DATABASE_URL is not a valid database URL ({type(error).__name__}). "
             "Use postgresql+psycopg://user:password@host:5432/name."
         ) from None
+    event.listen(engine, "do_connect", _connect)
+    return engine
 
 
 def get_session() -> Iterator[Session]:
