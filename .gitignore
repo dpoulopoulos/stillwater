@@ -1,0 +1,22 @@
+# Python
+.venv
+__pycache__/
+*.py[oc]
+build/
+dist/
+*.egg-info
+
+# Tool caches
+.ruff_cache
+.mypy_cache
+.pytest_cache
+.coverage
+htmlcov
+
+# Secrets
+.env
+
+# System and editor files
+.DS_Store
+.idea
+.vscode
