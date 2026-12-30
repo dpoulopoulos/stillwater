@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from urllib.parse import parse_qs, urlsplit
 
 import httpx2
@@ -12,13 +13,6 @@ from tests import fake_google
 from tests.fake_google import FakeGoogle
 
 SESSION_COOKIE = "__Host-stillwater_session"
-
-
-def sign_in(browser: TestClient, google: FakeGoogle) -> httpx2.Response:
-    """Do a full sign-in: the app, then Google, then the app again."""
-    to_google = browser.get("/api/auth/google/login")
-    back_to_the_app = urlsplit(google.sign_in(to_google.headers["location"]))
-    return browser.get(f"{back_to_the_app.path}?{back_to_the_app.query}")
 
 
 def test_login_sends_the_browser_to_google(browser: TestClient) -> None:
@@ -38,8 +32,8 @@ def test_nobody_is_signed_in_at_first(browser: TestClient) -> None:
     assert browser.get("/who").status_code == 401
 
 
-def test_callback_signs_the_person_in(browser: TestClient, google: FakeGoogle) -> None:
-    response = sign_in(browser, google)
+def test_callback_signs_the_person_in(browser: TestClient, sign_in: Callable[[], httpx2.Response]) -> None:
+    response = sign_in()
 
     # fastgate sends the browser to the home page. The frontend serves that page.
     assert response.status_code == 303
@@ -64,8 +58,8 @@ def test_callback_refuses_a_browser_that_did_not_start_a_sign_in(browser: TestCl
     assert fake_google.TOKEN_URL not in google.calls
 
 
-def test_logout_removes_the_session(browser: TestClient, google: FakeGoogle) -> None:
-    sign_in(browser, google)
+def test_logout_removes_the_session(browser: TestClient, sign_in: Callable[[], httpx2.Response]) -> None:
+    sign_in()
 
     response = browser.post("/api/auth/google/logout")
 
@@ -75,8 +69,8 @@ def test_logout_removes_the_session(browser: TestClient, google: FakeGoogle) -> 
     assert browser.get("/who").status_code == 401
 
 
-def test_logout_accepts_only_post(browser: TestClient, google: FakeGoogle) -> None:
-    sign_in(browser, google)
+def test_logout_accepts_only_post(browser: TestClient, sign_in: Callable[[], httpx2.Response]) -> None:
+    sign_in()
 
     # A link on another site can make a GET request, so a GET must not sign the person out.
     response = browser.get("/api/auth/google/logout")
