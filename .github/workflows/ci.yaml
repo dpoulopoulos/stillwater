@@ -61,7 +61,7 @@ jobs:
         run: uv run ruff check .
 
       - name: Check the types
-        run: uv run mypy src tests
+        run: uv run mypy src tests migrations
 
       - name: Run the tests
         run: uv run pytest
