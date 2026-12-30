@@ -15,18 +15,12 @@ from app.settings import get_settings
 from tests import fake_google
 from tests.fake_google import FakeGoogle
 
-CLIENT_ID = "sample-client-id.apps.googleusercontent.com"
-CLIENT_SECRET = "sample-client-secret"
-REDIRECT_URI = "https://testserver/api/auth/google/callback"
 SESSION_COOKIE = "__Host-stillwater_session"
 
 
 @pytest.fixture(autouse=True)
-def sample_settings(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
-    """Give each test the same sample values, and make it read the settings again."""
-    monkeypatch.setenv("GOOGLE_CLIENT_ID", CLIENT_ID)
-    monkeypatch.setenv("GOOGLE_CLIENT_SECRET", CLIENT_SECRET)
-    monkeypatch.setenv("GOOGLE_REDIRECT_URI", REDIRECT_URI)
+def fresh_settings(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """Make each test read the settings again, with the default for SESSION_HTTPS_ONLY."""
     monkeypatch.delenv("SESSION_HTTPS_ONLY", raising=False)
     get_settings.cache_clear()
     yield
@@ -36,7 +30,8 @@ def sample_settings(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
 @pytest.fixture
 def google() -> FakeGoogle:
     """Give a test a fake Google that knows the client of the app."""
-    return FakeGoogle(CLIENT_ID, CLIENT_SECRET)
+    settings = get_settings()
+    return FakeGoogle(settings.google_client_id, settings.google_client_secret.get_secret_value())
 
 
 @pytest.fixture
@@ -69,8 +64,8 @@ def test_login_sends_the_browser_to_google(browser: TestClient) -> None:
     location = urlsplit(response.headers["location"])
     assert f"{location.scheme}://{location.netloc}{location.path}" == fake_google.AUTHORIZATION_URL
     query = {key: values[0] for key, values in parse_qs(location.query).items()}
-    assert query["client_id"] == CLIENT_ID
-    assert query["redirect_uri"] == REDIRECT_URI
+    assert query["client_id"] == get_settings().google_client_id
+    assert query["redirect_uri"] == get_settings().google_redirect_uri
     assert query["response_type"] == "code"
     assert query["scope"].split() == ["openid", "profile", "email"]
 
@@ -147,12 +142,13 @@ def test_fastgate_variables_do_not_change_the_google_client(
     monkeypatch.setenv("FASTGATE_REDIRECT_URI", "https://other.example.com/callback")
     monkeypatch.setenv("FASTGATE_SCOPES", '["openid"]')
 
-    config = google_config(get_settings())
+    settings = get_settings()
+    config = google_config(settings)
 
     assert config.issuer == GOOGLE_ISSUER
-    assert config.client_id == CLIENT_ID
-    assert config.client_secret.get_secret_value() == CLIENT_SECRET
-    assert config.redirect_uri == REDIRECT_URI
+    assert config.client_id == settings.google_client_id
+    assert config.client_secret == settings.google_client_secret
+    assert config.redirect_uri == settings.google_redirect_uri
     assert config.scopes == ("openid", "profile", "email")
 
 
