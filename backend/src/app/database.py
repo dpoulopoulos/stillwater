@@ -10,6 +10,8 @@ from app.settings import get_settings
 
 # The longest wait for a new connection to Postgres. psycopg does not accept less than 2.
 CONNECT_TIMEOUT_SECONDS = 3
+# Postgres stops a query that runs longer than this.
+STATEMENT_TIMEOUT_SECONDS = 3
 
 
 @lru_cache
@@ -24,7 +26,10 @@ def get_engine() -> Engine:
         return create_engine(
             database_url,
             pool_pre_ping=True,
-            connect_args={"connect_timeout": CONNECT_TIMEOUT_SECONDS},
+            connect_args={
+                "connect_timeout": CONNECT_TIMEOUT_SECONDS,
+                "options": f"-c statement_timeout={STATEMENT_TIMEOUT_SECONDS}s",
+            },
         )
     except Exception as error:
         # The error of SQLAlchemy can show a part of the URL, and so of the password. Do not chain it.
