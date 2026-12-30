@@ -1,8 +1,14 @@
 import os
 from collections.abc import Iterator
+from typing import Annotated
 
+import httpx2
 import pytest
+from fastapi import Depends
 from fastapi.testclient import TestClient
+from fastgate import Provider, User, current_user
+from sqlalchemy import CheckConstraint, Table, UniqueConstraint, make_url
+from sqlmodel import Field, SQLModel
 
 # The app reads its settings when Python imports it, so the values must be there first.
 # Without a DATABASE_URL, the tests use the database that `docker compose up db` starts.
@@ -15,7 +21,24 @@ os.environ["GOOGLE_CLIENT_ID"] = "sample-client-id.apps.googleusercontent.com"
 os.environ["GOOGLE_CLIENT_SECRET"] = "sample-client-secret"
 os.environ["GOOGLE_REDIRECT_URI"] = "http://localhost:8000/api/auth/google/callback"
 
-from app.main import app
+from app import database
+from app.auth import google_config
+from app.main import app, create_app
+from app.settings import get_database_settings, get_settings
+from tests.fake_google import FakeGoogle
+from tests.silent_proxy import SilentProxy
+
+
+@pytest.fixture(autouse=True)
+def fresh_caches() -> Iterator[None]:
+    """Make each test read the settings and make the engine again."""
+    get_settings.cache_clear()
+    get_database_settings.cache_clear()
+    database.get_engine.cache_clear()
+    yield
+    get_settings.cache_clear()
+    get_database_settings.cache_clear()
+    database.get_engine.cache_clear()
 
 
 @pytest.fixture
@@ -23,3 +46,78 @@ def client() -> Iterator[TestClient]:
     """Give a test a client that talks to the app."""
     with TestClient(app) as test_client:
         yield test_client
+
+
+@pytest.fixture
+def proxy(monkeypatch: pytest.MonkeyPatch) -> Iterator[SilentProxy]:
+    """Point the app at a proxy in front of the database, with a new engine and short limits."""
+    monkeypatch.setattr(database, "CONNECT_TIMEOUT_SECONDS", 2)  # The minimum of psycopg.
+    monkeypatch.setattr(database, "ANSWER_TIMEOUT_SECONDS", 1)
+    url = make_url(os.environ["DATABASE_URL"])
+    assert url.host is not None
+
+    with SilentProxy(url.host, url.port or 5432) as silent_proxy:
+        proxy_url = url.set(host="127.0.0.1", port=silent_proxy.port)
+        monkeypatch.setenv("DATABASE_URL", proxy_url.render_as_string(hide_password=False))
+        # The `client` fixture can come first, and then the app has an engine for the real address.
+        get_database_settings.cache_clear()
+        database.get_engine.cache_clear()
+        try:
+            yield silent_proxy
+        finally:
+            database.get_engine().dispose()
+            database.get_engine.cache_clear()
+            get_database_settings.cache_clear()
+
+
+@pytest.fixture
+def google() -> FakeGoogle:
+    """Give a test a fake Google that knows the client of the app."""
+    settings = get_settings()
+    return FakeGoogle(settings.google_client_id, settings.google_client_secret.get_secret_value())
+
+
+@pytest.fixture
+def browser(google: FakeGoogle, monkeypatch: pytest.MonkeyPatch) -> TestClient:
+    """Give a test a browser for an app that talks to the fake Google.
+
+    The app has one more route, which tells who is signed in.
+    """
+    # The default: the session cookie is for HTTPS only. The `google` fixture read the settings
+    # before this line, so read them again.
+    monkeypatch.delenv("SESSION_HTTPS_ONLY", raising=False)
+    get_settings.cache_clear()
+    test_app = create_app(Provider(google_config(get_settings()), transport=httpx2.MockTransport(google.handle)))
+
+    @test_app.get("/who")
+    def who(user: Annotated[User, Depends(current_user)]) -> User:
+        return user
+
+    # The address is HTTPS, or the browser does not send the cookie back. Without `with`, the app
+    # does not start, so the test needs no database.
+    return TestClient(test_app, base_url="https://testserver", follow_redirects=False)
+
+
+@pytest.fixture
+def tables() -> Iterator[tuple[Table, Table]]:
+    """Make two tables with each kind of constraint, and remove them after the test."""
+
+    class NamingParent(SQLModel, table=True):
+        id: int | None = Field(default=None, primary_key=True)
+
+    class NamingChild(SQLModel, table=True):
+        __table_args__ = (
+            UniqueConstraint("code", "parent_id"),
+            CheckConstraint("code <> ''", name="code_not_empty"),
+        )
+
+        id: int | None = Field(default=None, primary_key=True)
+        code: str = Field(unique=True)
+        label: str = Field(index=True)
+        parent_id: int = Field(foreign_key="namingparent.id")
+
+    parent = SQLModel.metadata.tables["namingparent"]
+    child = SQLModel.metadata.tables["namingchild"]
+    yield parent, child
+    SQLModel.metadata.remove(child)
+    SQLModel.metadata.remove(parent)

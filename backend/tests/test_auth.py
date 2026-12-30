@@ -1,12 +1,8 @@
-from collections.abc import Iterator
-from typing import Annotated
 from urllib.parse import parse_qs, urlsplit
 
 import httpx2
 import pytest
-from fastapi import Depends
 from fastapi.testclient import TestClient
-from fastgate import Provider, User, current_user
 from pydantic import ValidationError
 
 from app.auth import GOOGLE_ISSUER, google_config
@@ -16,38 +12,6 @@ from tests import fake_google
 from tests.fake_google import FakeGoogle
 
 SESSION_COOKIE = "__Host-stillwater_session"
-
-
-@pytest.fixture(autouse=True)
-def fresh_settings(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
-    """Make each test read the settings again, with the default for SESSION_HTTPS_ONLY."""
-    monkeypatch.delenv("SESSION_HTTPS_ONLY", raising=False)
-    get_settings.cache_clear()
-    yield
-    get_settings.cache_clear()
-
-
-@pytest.fixture
-def google() -> FakeGoogle:
-    """Give a test a fake Google that knows the client of the app."""
-    settings = get_settings()
-    return FakeGoogle(settings.google_client_id, settings.google_client_secret.get_secret_value())
-
-
-@pytest.fixture
-def browser(google: FakeGoogle) -> TestClient:
-    """Give a test a browser for an app that talks to the fake Google.
-
-    The app has one more route, which tells who is signed in.
-    """
-    app = create_app(Provider(google_config(get_settings()), transport=httpx2.MockTransport(google.handle)))
-
-    @app.get("/who")
-    def who(user: Annotated[User, Depends(current_user)]) -> User:
-        return user
-
-    # The session cookie is for HTTPS only. Without `with`, the app does not start, so no test needs a database.
-    return TestClient(app, base_url="https://testserver", follow_redirects=False)
 
 
 def sign_in(browser: TestClient, google: FakeGoogle) -> httpx2.Response:
