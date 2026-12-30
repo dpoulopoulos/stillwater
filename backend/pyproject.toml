@@ -9,6 +9,7 @@ authors = [
 requires-python = ">=3.14"
 dependencies = [
     "fastapi[standard]>=0.170.4",
+    "pydantic-settings>=2.16.4",
 ]
 
 [build-system]
@@ -39,6 +40,8 @@ select = [
 
 [tool.mypy]
 strict = true
+# The plugin teaches mypy that a settings class reads its fields from the environment.
+plugins = ["pydantic.mypy"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
