@@ -19,6 +19,23 @@ jobs:
     defaults:
       run:
         working-directory: backend
+    # The tests need a database. The values are the same as in compose.yaml.
+    services:
+      postgres:
+        image: postgres:19
+        env:
+          POSTGRES_USER: stillwater
+          POSTGRES_PASSWORD: stillwater
+          POSTGRES_DB: stillwater
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U stillwater -d stillwater"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql+psycopg://stillwater:stillwater@localhost:5432/stillwater
     steps:
       - uses: actions/checkout@v7
 
