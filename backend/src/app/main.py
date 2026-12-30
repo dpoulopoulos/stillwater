@@ -2,9 +2,10 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
-from fastgate import add_session_middleware
+from fastgate import Provider, add_session_middleware, create_router
 
 from app.api.router import api_router
+from app.auth import google_config
 from app.database import get_engine
 from app.settings import get_settings
 
@@ -19,9 +20,18 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     get_engine.cache_clear()
 
 
-def create_app() -> FastAPI:
-    """Make the app. Without a valid SESSION_SECRET this raises, and the app does not start."""
+def create_app(google: Provider | None = None) -> FastAPI:
+    """Make the app.
+
+    Without a valid SESSION_SECRET, or without the values of the Google client, this raises, and the
+    app does not start.
+
+    A test gives its own Google provider, so it needs no connection to Google.
+    """
     settings = get_settings()
+    if google is None:
+        # Google is the only way to sign in. This sends no request to Google.
+        google = Provider(google_config(settings))
     app = FastAPI(
         title="stillwater",
         lifespan=lifespan,
@@ -40,6 +50,10 @@ def create_app() -> FastAPI:
         cookie_name="stillwater",
     )
     app.include_router(api_router)
+    # The sign-in routes of Google: login, callback and logout. They have no version, because the
+    # address of the callback is registered at Google, and must not change. Each provider has
+    # its own prefix, so a second provider can come later.
+    app.include_router(create_router(google), prefix=f"{api_router.prefix}/auth/google")
     return app
 
 
