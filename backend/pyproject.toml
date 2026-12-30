@@ -26,6 +26,10 @@ dev = [
     "ruff>=0.17.8",
 ]
 
+[tool.uv]
+# CI and backend/Dockerfile.dev use this version. Change it there too.
+required-version = "==0.13.15"
+
 [tool.ruff]
 target-version = "py314"
 line-length = 120
