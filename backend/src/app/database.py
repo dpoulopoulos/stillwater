@@ -11,9 +11,20 @@ from app.settings import get_settings
 
 @lru_cache
 def get_engine() -> Engine:
-    """Make the engine one time, at the first use. The engine holds the connections to Postgres."""
+    """Make the engine one time. The engine holds the connections to Postgres.
+
+    The app makes it at the start, so no two requests can make one each.
+    """
+    database_url = get_settings().database_url
     # The engine tests a connection before each use, so a restart of Postgres does not break the app.
-    return create_engine(get_settings().database_url, pool_pre_ping=True)
+    try:
+        return create_engine(database_url, pool_pre_ping=True)
+    except Exception as error:
+        # The error of SQLAlchemy can show a part of the URL, and so of the password. Do not chain it.
+        raise ValueError(
+            f"DATABASE_URL is not a valid database URL ({type(error).__name__}). "
+            "Use postgresql+psycopg://user:password@host:5432/name."
+        ) from None
 
 
 def get_session() -> Iterator[Session]:

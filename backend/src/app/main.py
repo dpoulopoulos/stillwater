@@ -1,14 +1,27 @@
 import logging
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException, status
 from sqlalchemy.exc import SQLAlchemyError
 from sqlmodel import select
 
-from app.database import SessionDep
+from app.database import SessionDep, get_engine
 
 logger = logging.getLogger(__name__)
 
-app = FastAPI(title="stillwater")
+
+@asynccontextmanager
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    """Make the engine before the first request, and close its connections when the app stops."""
+    # Without a valid DATABASE_URL this raises, and the app does not start.
+    engine = get_engine()
+    yield
+    engine.dispose()
+    get_engine.cache_clear()
+
+
+app = FastAPI(title="stillwater", lifespan=lifespan)
 
 
 @app.get("/health")
