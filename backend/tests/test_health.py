@@ -100,3 +100,16 @@ def test_health_answers_503_when_a_pooled_connection_gets_no_answer(client: Test
 
     proxy.silent.clear()
     assert client.get("/health").status_code == 200
+
+
+def test_health_answers_503_when_the_pool_has_no_free_connection(client: TestClient, proxy: SilentProxy) -> None:
+    held = [get_engine().connect() for _ in range(15)]  # The pool size, plus the overflow.
+    try:
+        start = time.monotonic()
+        response = client.get("/health")
+    finally:
+        for connection in held:
+            connection.close()
+
+    assert response.status_code == 503
+    assert time.monotonic() - start < 10

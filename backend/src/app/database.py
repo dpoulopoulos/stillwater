@@ -18,6 +18,8 @@ STATEMENT_TIMEOUT_SECONDS = 3
 # The longest wait for an answer from Postgres. It is longer than the statement timeout, so that a
 # healthy server stops a slow query first, and the connection stays in use.
 ANSWER_TIMEOUT_SECONDS = 4
+# The longest wait for a free connection, when all connections of the pool are in use.
+POOL_TIMEOUT_SECONDS = 3
 
 
 class _Connection(psycopg.Connection[Any]):
@@ -58,6 +60,7 @@ def get_engine() -> Engine:
         engine = create_engine(
             database_url,
             pool_pre_ping=True,
+            pool_timeout=POOL_TIMEOUT_SECONDS,
             connect_args={
                 "connect_timeout": CONNECT_TIMEOUT_SECONDS,
                 "options": f"-c statement_timeout={STATEMENT_TIMEOUT_SECONDS}s",
