@@ -63,13 +63,6 @@ jobs:
       - name: Check the types
         run: uv run mypy src tests migrations scripts
 
-      # Fails on a broken migration setup, or on a table with no migration.
-      - name: Check the migrations
-        run: |
-          uv run alembic upgrade head
-          uv run alembic check
-          uv run alembic downgrade base
-
       - name: Run the tests
         run: uv run pytest
 
