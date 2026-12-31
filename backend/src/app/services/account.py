@@ -6,8 +6,10 @@ from sqlmodel import Session
 from app.exceptions import (
     AccountActionForbiddenError,
     AccountNotFoundError,
+    LastOwnerError,
     MemberEmailNotFoundError,
     MemberExistsError,
+    MemberNotFoundError,
 )
 from app.models.account import (
     Account,
@@ -15,6 +17,7 @@ from app.models.account import (
     AccountMember,
     AccountMemberCreate,
     AccountMemberPublic,
+    AccountMemberUpdate,
     AccountPublic,
     AccountRole,
     AccountUpdate,
@@ -143,10 +146,98 @@ class AccountService:
             raise MemberExistsError() from None
         return self._member_to_public(member, person)
 
+    def update_member(
+        self, user: User, account_id: uuid.UUID, user_id: uuid.UUID, member_update: AccountMemberUpdate
+    ) -> AccountMemberPublic:
+        """Change the role of a member of an account. Only an owner can do this.
+
+        An owner can change each member, also a different owner, and also themselves. An account keeps
+        one owner or more: the last owner cannot get a lower role.
+
+        Raises:
+            AccountNotFoundError: If the account does not exist, or if the person is not a member of it.
+            AccountActionForbiddenError: If the person is a member, but not an owner.
+            MemberNotFoundError: If the account has no member with this user ID.
+            LastOwnerError: If the change takes the last owner from the account.
+        """
+        members = self._lock_members_for_action(user, account_id, AccountAction.MANAGE_MEMBERS)
+        member = self._find_member(members, user_id)
+        person = self.user_repository.get_by_id(user_id)
+        if member is None or person is None:
+            raise MemberNotFoundError()
+        if member_update.role != AccountRole.OWNER:
+            self._refuse_the_loss_of_the_last_owner(members, member)
+        self.account_member_repository.update(member, {"role": member_update.role})
+        self.session.commit()
+        return self._member_to_public(member, person)
+
+    def remove_member(self, user: User, account_id: uuid.UUID, user_id: uuid.UUID) -> None:
+        """Take the access to an account from a member.
+
+        An owner can remove each member, also a different owner. Each member can remove themselves: this
+        is how a person leaves an account. An account keeps one owner or more: the last owner cannot go.
+
+        Raises:
+            AccountNotFoundError: If the account does not exist, or if the person is not a member of it.
+            AccountActionForbiddenError: If the person is not an owner, and removes a different member.
+            MemberNotFoundError: If the account has no member with this user ID.
+            LastOwnerError: If the removal takes the last owner from the account.
+        """
+        action = AccountAction.LEAVE_ACCOUNT if user_id == user.id else AccountAction.MANAGE_MEMBERS
+        members = self._lock_members_for_action(user, account_id, action)
+        member = self._find_member(members, user_id)
+        if member is None:
+            raise MemberNotFoundError()
+        self._refuse_the_loss_of_the_last_owner(members, member)
+        self.account_member_repository.delete(member)
+        self.session.commit()
+
+    def _lock_members_for_action(self, user: User, account_id: uuid.UUID, action: AccountAction) -> list[AccountMember]:
+        """Lock the member rows of the account, and give them, if the person can do the action.
+
+        Each method that changes or removes a member starts here. A parallel request for the same
+        account waits at this point, and then gets the rows as this request left them. So the role of
+        the person, and the number of the owners, are correct when the method decides.
+
+        The lock stays until the commit, or until the session of the request closes.
+
+        Raises:
+            AccountNotFoundError: If the account does not exist, or if the person is not a member of it.
+            AccountActionForbiddenError: If the role of the person does not permit the action.
+        """
+        members = self.account_member_repository.list_by_account_for_update(account_id)
+        own = self._find_member(members, user.id)
+        if own is None:
+            raise AccountNotFoundError()
+        # The database gives the role as plain text.
+        if not role_can(AccountRole(own.role), action):
+            raise AccountActionForbiddenError()
+        return members
+
+    @staticmethod
+    def _find_member(members: list[AccountMember], user_id: uuid.UUID) -> AccountMember | None:
+        """Give the member row of the person, or `None` when the person is not in the rows."""
+        return next((member for member in members if member.user_id == user_id), None)
+
+    @staticmethod
+    def _refuse_the_loss_of_the_last_owner(members: list[AccountMember], member: AccountMember) -> None:
+        """Refuse an action that takes the owner role from the member, if no other member is an owner.
+
+        The rows must have the lock of `_lock_members_for_action`, or a parallel request can change them.
+
+        Raises:
+            LastOwnerError: If the member is the only owner of the account.
+        """
+        owner_ids = [each.id for each in members if each.role == AccountRole.OWNER]
+        if owner_ids == [member.id]:
+            raise LastOwnerError()
+
     def _get_for_action(self, user: User, account_id: uuid.UUID, action: AccountAction) -> tuple[Account, AccountRole]:
         """Give the account and the role of the person, if the person can do the action with the account.
 
-        Each method that uses one account starts here, so the check of the role is in one place.
+        Each method that reads or changes the account, or adds a member, starts here. A method that
+        changes or removes a member starts with `_lock_members_for_action`. So the check of the role
+        is in these two places only.
 
         Raises:
             AccountNotFoundError: If the account does not exist, or if the person is not a member of it.

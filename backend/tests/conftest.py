@@ -1,5 +1,6 @@
 import os
 import smtplib
+import threading
 import uuid
 from collections.abc import Callable, Iterator
 from email.message import EmailMessage
@@ -48,6 +49,7 @@ from tests.fake_google import FakeGoogle
 from tests.fake_smtp import FakeSmtp
 from tests.late_account_member_repository import LateAccountMemberRepository
 from tests.late_user_repository import LateUserRepository
+from tests.meeting_account_member_repository import MeetingAccountMemberRepository
 from tests.silent_proxy import SilentProxy
 
 BACKEND_FOLDER = Path(__file__).parent.parent
@@ -252,6 +254,37 @@ def late_account_service(session: Session) -> AccountService:
     return AccountService(
         session, AccountRepository(session), LateAccountMemberRepository(session), UserRepository(session)
     )
+
+
+@pytest.fixture
+def parallel_account_service(
+    two_owners: tuple[uuid.UUID, uuid.UUID, uuid.UUID],
+) -> Iterator[Callable[[], AccountService]]:
+    """Give a test a function that makes an account service with a session of its own, as a request has.
+
+    Make two services, and use each one in a thread of its own. The two wait for each other between
+    the read of the members and the write.
+
+    This closes the sessions after the test. It needs `two_owners`, so the sessions close before that
+    fixture removes its rows. An open session can hold a lock on the rows.
+    """
+    # A service that waits alone goes on after this time.
+    meeting = threading.Barrier(2, timeout=0.5)
+    sessions: list[Session] = []
+
+    def make_parallel_account_service() -> AccountService:
+        own_session = Session(database.get_engine())
+        sessions.append(own_session)
+        return AccountService(
+            own_session,
+            AccountRepository(own_session),
+            MeetingAccountMemberRepository(own_session, meeting),
+            UserRepository(own_session),
+        )
+
+    yield make_parallel_account_service
+    for own_session in sessions:
+        own_session.close()
 
 
 @pytest.fixture
