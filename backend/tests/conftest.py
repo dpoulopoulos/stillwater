@@ -30,7 +30,7 @@ os.environ["GOOGLE_REDIRECT_URI"] = "http://localhost:8000/api/auth/google/callb
 os.environ["SMTP_HOST"] = "smtp.example.com"
 os.environ["EMAIL_FROM"] = "stillwater@example.com"
 
-from app import database
+from app import database, mail
 from app.auth import google_config
 from app.exceptions import ConflictError, NotFoundError, ValidationError
 from app.main import app, create_app
@@ -167,6 +167,17 @@ def sign_in(browser: TestClient, google: FakeGoogle) -> Callable[[], httpx2.Resp
         return browser.get(f"{back_to_the_app.path}?{back_to_the_app.query}")
 
     return do_sign_in
+
+
+@pytest.fixture(autouse=True)
+def outbox(monkeypatch: pytest.MonkeyPatch) -> list[EmailMessage]:
+    """Put a fake sender in the place of the real one, so no test opens a connection to a mail server.
+
+    The fake keeps each message of the test, in order, and this gives the list of them.
+    """
+    messages: list[EmailMessage] = []
+    monkeypatch.setattr(mail, "sender", messages.append)
+    return messages
 
 
 @pytest.fixture
