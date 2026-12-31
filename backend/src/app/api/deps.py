@@ -3,7 +3,7 @@
 from typing import Annotated
 
 import fastgate
-from fastapi import Depends
+from fastapi import BackgroundTasks, Depends
 
 from app.database import SessionDep
 from app.models.user import User
@@ -19,9 +19,11 @@ def get_user_repository(session: SessionDep) -> UserRepository:
 UserRepositoryDep = Annotated[UserRepository, Depends(get_user_repository)]
 
 
-def get_user_service(session: SessionDep, user_repository: UserRepositoryDep) -> UserService:
-    """Give a user service that uses the session of the request."""
-    return UserService(session, user_repository)
+def get_user_service(
+    session: SessionDep, user_repository: UserRepositoryDep, background_tasks: BackgroundTasks
+) -> UserService:
+    """Give a user service that uses the session and the background tasks of the request."""
+    return UserService(session, user_repository, background_tasks)
 
 
 UserServiceDep = Annotated[UserService, Depends(get_user_service)]

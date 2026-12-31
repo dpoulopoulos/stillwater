@@ -12,7 +12,7 @@ import jinja2
 import pytest
 from alembic import command
 from alembic.config import Config
-from fastapi import Depends, FastAPI
+from fastapi import BackgroundTasks, Depends, FastAPI
 from fastapi.testclient import TestClient
 from fastgate import Provider, User, current_user
 from sqlalchemy import CheckConstraint, Table, UniqueConstraint, make_url, text
@@ -101,18 +101,27 @@ def session() -> Iterator[Session]:
 
 
 @pytest.fixture
-def user_service(session: Session) -> UserService:
-    """Give a test a user service. The `session` fixture removes its rows after the test."""
-    return UserService(session, UserRepository(session))
+def background_tasks() -> BackgroundTasks:
+    """Give a test the list of the tasks that FastAPI runs after the answer of a request goes out.
+
+    Nothing runs the tasks here. A test that needs their result must run them.
+    """
+    return BackgroundTasks()
 
 
 @pytest.fixture
-def late_user_service(session: Session) -> UserService:
+def user_service(session: Session, background_tasks: BackgroundTasks) -> UserService:
+    """Give a test a user service. The `session` fixture removes its rows after the test."""
+    return UserService(session, UserRepository(session), background_tasks)
+
+
+@pytest.fixture
+def late_user_service(session: Session, background_tasks: BackgroundTasks) -> UserService:
     """Give a test a user service that finds no user at its first search.
 
     It acts as the second of two parallel first requests does.
     """
-    return UserService(session, LateUserRepository(session))
+    return UserService(session, LateUserRepository(session), background_tasks)
 
 
 @pytest.fixture

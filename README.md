@@ -24,4 +24,6 @@ Each service opens only on your machine:
 
 Send the emails to the SMTP port `1025`. From a container, the host is `mailpit`. From your machine, the host is `localhost`. Mailpit accepts each user name and password.
 
+The first sign-in of a person sends a welcome email, so you can see one there. If the app cannot send it, the sign-in still works, and the error is in the log of the backend.
+
 Mailpit keeps the emails in memory. A restart of its container removes them.
