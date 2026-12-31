@@ -1,4 +1,5 @@
 import type { UserPublic } from '@/api'
+import { Logo } from '@/components/logo'
 import { Button } from '@/components/ui/button'
 
 /** The address of the backend that signs the person out. It accepts only POST. */
@@ -8,6 +9,7 @@ const SIGN_OUT_URL = '/api/auth/google/logout'
 export function HomePage({ user }: { user: UserPublic }) {
   return (
     <main className="flex min-h-svh flex-col items-center justify-center gap-2 p-6 text-center">
+      <Logo className="mb-6 text-2xl" />
       {/* Google does not always send a name. Each user has an email. */}
       <h1 className="font-heading text-4xl font-semibold tracking-tight">
         Welcome, {user.name ?? user.email}
