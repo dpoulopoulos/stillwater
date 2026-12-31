@@ -4,6 +4,8 @@ import { cleanup } from '@testing-library/react'
 import { afterEach } from 'vitest'
 
 import { client } from '@/api/client.gen'
+// The app puts each error of the API client in an `ApiError`. The tests must see the same errors.
+import '@/lib/api-error'
 
 // Vitest runs without globals, so Testing Library cannot register its own
 // cleanup. Unmount between tests here, or a test finds the DOM of the

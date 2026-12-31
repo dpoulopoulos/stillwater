@@ -7,4 +7,7 @@ export default defineConfig({
   input: './openapi.json',
   // The tool empties this folder before it writes, so no other file can be there.
   output: './src/api',
+  // For each route, the plugin makes ready options for TanStack Query. It needs the
+  // types and the functions of the client, so the tool makes these too.
+  plugins: ['@tanstack/react-query'],
 })
