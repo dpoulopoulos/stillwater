@@ -9,6 +9,7 @@ from app.database import SessionDep
 from app.models.user import User
 from app.repositories.account import AccountRepository
 from app.repositories.account_member import AccountMemberRepository
+from app.repositories.category import CategoryRepository
 from app.repositories.user import UserRepository
 from app.services.account import AccountService
 from app.services.user import UserService
@@ -22,11 +23,22 @@ def get_user_repository(session: SessionDep) -> UserRepository:
 UserRepositoryDep = Annotated[UserRepository, Depends(get_user_repository)]
 
 
+def get_category_repository(session: SessionDep) -> CategoryRepository:
+    """Give a category repository that uses the session of the request."""
+    return CategoryRepository(session)
+
+
+CategoryRepositoryDep = Annotated[CategoryRepository, Depends(get_category_repository)]
+
+
 def get_user_service(
-    session: SessionDep, user_repository: UserRepositoryDep, background_tasks: BackgroundTasks
+    session: SessionDep,
+    user_repository: UserRepositoryDep,
+    category_repository: CategoryRepositoryDep,
+    background_tasks: BackgroundTasks,
 ) -> UserService:
     """Give a user service that uses the session and the background tasks of the request."""
-    return UserService(session, user_repository, background_tasks)
+    return UserService(session, user_repository, category_repository, background_tasks)
 
 
 UserServiceDep = Annotated[UserService, Depends(get_user_service)]

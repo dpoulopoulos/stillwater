@@ -1,4 +1,5 @@
 import asyncio
+import uuid
 from email.message import EmailMessage
 
 import fastgate
@@ -6,7 +7,9 @@ import pytest
 from fastapi import BackgroundTasks
 from sqlmodel import Session, select
 
+from app.default_categories import default_categories
 from app.exceptions import EmailInUseError, EmailNotVerifiedError
+from app.models.category import Category, CategoryKind
 from app.models.user import User
 from app.services.user import UserService
 from app.welcome import WELCOME_SUBJECT
@@ -18,6 +21,18 @@ def rows_of(session: Session, signed_in: fastgate.User) -> list[User]:
     session.expire_all()
     statement = select(User).where(User.issuer == signed_in.issuer, User.subject == signed_in.id)
     return list(session.exec(statement).all())
+
+
+def categories_of(session: Session, user: User) -> list[Category]:
+    """Give each category of the user, as the database has it."""
+    session.expire_all()
+    return list(session.exec(select(Category).where(Category.user_id == user.id)).all())
+
+
+def names_of(categories: list[Category]) -> set[tuple[str, CategoryKind, str | None]]:
+    """Give the name, the kind, and the name of the parent of each category."""
+    names: dict[uuid.UUID | None, str] = {category.id: category.name for category in categories}
+    return {(category.name, category.kind, names.get(category.parent_id)) for category in categories}
 
 
 def run(background_tasks: BackgroundTasks) -> None:
@@ -270,3 +285,77 @@ def test_the_service_works_after_it_refuses_an_email(
     user = user_service.get_or_create(ada)
 
     assert rows_of(session, ada) == [user]
+
+
+def test_the_first_sign_in_gives_the_default_set_of_categories(
+    session: Session, user_service: UserService, ada: fastgate.User
+) -> None:
+    user = user_service.get_or_create(ada)
+
+    categories = categories_of(session, user)
+    assert len(categories) == len(default_categories(user.id))
+    assert names_of(categories) == names_of(default_categories(user.id))
+
+
+def test_the_service_commits_the_default_set_with_the_new_row(
+    session: Session, user_service: UserService, ada: fastgate.User
+) -> None:
+    user = user_service.get_or_create(ada)
+
+    # A rollback removes only the changes after the last commit.
+    session.rollback()
+    assert len(categories_of(session, user)) == len(default_categories(user.id))
+
+
+def test_a_second_sign_in_gives_no_second_set(session: Session, user_service: UserService, ada: fastgate.User) -> None:
+    user_service.get_or_create(ada)
+
+    user = user_service.get_or_create(ada)
+
+    assert len(categories_of(session, user)) == len(default_categories(user.id))
+
+
+def test_each_person_gets_a_set_of_their_own(
+    session: Session, user_service: UserService, ada: fastgate.User, grace: fastgate.User
+) -> None:
+    first = user_service.get_or_create(ada)
+    second = user_service.get_or_create(grace)
+
+    assert (
+        len(categories_of(session, first)) == len(categories_of(session, second)) == len(default_categories(first.id))
+    )
+
+
+def test_the_second_of_two_parallel_first_requests_gives_no_second_set(
+    session: Session, user_service: UserService, late_user_service: UserService, ada: fastgate.User
+) -> None:
+    user_service.get_or_create(ada)
+
+    user = late_user_service.get_or_create(ada)
+
+    # Only the request that made the row gives the set.
+    assert len(categories_of(session, user)) == len(default_categories(user.id))
+
+
+def test_a_sign_in_that_cannot_give_the_default_set_makes_no_row(
+    session: Session, user_service_without_categories: UserService, ada: fastgate.User
+) -> None:
+    with pytest.raises(RuntimeError, match="did not write the categories"):
+        user_service_without_categories.get_or_create(ada)
+
+    # The row and the set are in one transaction. The request ends with a rollback, as here.
+    session.rollback()
+    assert rows_of(session, ada) == []
+
+
+def test_a_sign_in_that_cannot_give_the_default_set_sends_no_welcome_email(
+    user_service_without_categories: UserService,
+    ada: fastgate.User,
+    background_tasks: BackgroundTasks,
+    outbox: list[EmailMessage],
+) -> None:
+    with pytest.raises(RuntimeError, match="did not write the categories"):
+        user_service_without_categories.get_or_create(ada)
+
+    run(background_tasks)
+    assert outbox == []

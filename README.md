@@ -27,3 +27,11 @@ Send the emails to the SMTP port `1025`. From a container, the host is `mailpit`
 The first sign-in of a person sends a welcome email, so you can see one there. If the app cannot send it, the sign-in still works, and the error is in the log of the backend.
 
 Mailpit keeps the emails in memory. A restart of its container removes them.
+
+## The default categories
+
+At the first sign-in, a person gets a default set of categories. The set is in `backend/src/app/default_categories.yaml`, and the file tells its rules.
+
+Change the file before the first deployment. A change is only for the people who sign in after it. The people from before keep their categories.
+
+The backend reads the file at its start. With a file that breaks a rule, the backend does not start, and the error tells which rule.
