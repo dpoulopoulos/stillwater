@@ -1,5 +1,6 @@
 import os
 import smtplib
+import uuid
 from collections.abc import Callable, Iterator
 from email.message import EmailMessage
 from pathlib import Path
@@ -213,6 +214,22 @@ def outbox(monkeypatch: pytest.MonkeyPatch) -> list[EmailMessage]:
     messages: list[EmailMessage] = []
     monkeypatch.setattr(mail, "sender", messages.append)
     return messages
+
+
+@pytest.fixture
+def no_mail_server(outbox: list[EmailMessage], monkeypatch: pytest.MonkeyPatch) -> None:
+    """Put a sender that fails in the place of the fake one. It acts as the app does with no mail server."""
+
+    def refuse(message: EmailMessage) -> None:
+        raise ConnectionRefusedError("No mail server answers.")
+
+    monkeypatch.setattr(mail, "sender", refuse)
+
+
+@pytest.fixture
+def user_id() -> uuid.UUID:
+    """Give a test the ID of a user. The database has no row for it."""
+    return uuid.uuid4()
 
 
 @pytest.fixture
