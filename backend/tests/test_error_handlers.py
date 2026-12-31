@@ -12,6 +12,7 @@ from app.exceptions import (
     AccountNotFoundError,
     ConflictError,
     EmailNotVerifiedError,
+    ForbiddenError,
     NotFoundError,
     ServiceError,
     ValidationError,
@@ -24,6 +25,7 @@ from app.exceptions import (
         ("/not-found", 404, "The thing is not there."),
         ("/validation", 422, "The input breaks a rule."),
         ("/conflict", 409, "The thing is already there."),
+        ("/forbidden", 403, "The person has no right to do this."),
     ],
 )
 def test_a_base_error_gives_its_status_and_its_message(
@@ -36,7 +38,12 @@ def test_a_base_error_gives_its_status_and_its_message(
 
 
 def test_base_errors_map_to_their_statuses() -> None:
-    assert base_exception_mappings() == {NotFoundError: 404, ValidationError: 422, ConflictError: 409}
+    assert base_exception_mappings() == {
+        NotFoundError: 404,
+        ValidationError: 422,
+        ConflictError: 409,
+        ForbiddenError: 403,
+    }
 
 
 def test_a_child_of_a_base_error_gives_the_status_of_its_parent(error_app: FastAPI) -> None:

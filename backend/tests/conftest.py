@@ -34,7 +34,7 @@ os.environ["EMAIL_FROM"] = "stillwater@example.com"
 
 from app import database, email_templates, mail
 from app.auth import GOOGLE_ISSUER, google_config
-from app.exceptions import ConflictError, NotFoundError, ValidationError
+from app.exceptions import ConflictError, ForbiddenError, NotFoundError, ValidationError
 from app.main import app, create_app
 from app.models.account import Account, AccountMember, AccountRole, AccountType
 from app.models.user import User as StoredUser
@@ -354,6 +354,10 @@ def error_app() -> FastAPI:
     @test_app.get("/conflict", tags=["test"])
     def conflict() -> None:
         raise ConflictError("The thing is already there.")
+
+    @test_app.get("/forbidden", tags=["test"])
+    def forbidden() -> None:
+        raise ForbiddenError("The person has no right to do this.")
 
     return test_app
 
