@@ -1,10 +1,19 @@
 import { useQuery } from '@tanstack/react-query'
-import { Banknote, CreditCard, Landmark, type LucideIcon, PiggyBank, Plus } from 'lucide-react'
+import {
+  Banknote,
+  CreditCard,
+  Landmark,
+  type LucideIcon,
+  Pencil,
+  PiggyBank,
+  Plus,
+} from 'lucide-react'
 import { useState } from 'react'
 
 import type { AccountPublic, AccountType } from '@/api'
 import { accountsListAllOptions } from '@/api/@tanstack/react-query.gen'
 import { AddAccountDialog } from '@/components/add-account-dialog'
+import { EditAccountDialog } from '@/components/edit-account-dialog'
 import { Button } from '@/components/ui/button'
 import { ACCOUNT_ROLE_NAMES, ACCOUNT_TYPE_NAMES } from '@/lib/account-names'
 import { failureText } from '@/lib/api-error'
@@ -17,9 +26,11 @@ const TYPE_ICONS: Record<AccountType, LucideIcon> = {
   credit_card: CreditCard,
 }
 
-/** One account in the list. */
-function AccountItem({ account }: { account: AccountPublic }) {
+/** One account in the list. `onEdit` opens the form that changes it. */
+function AccountItem({ account, onEdit }: { account: AccountPublic; onEdit: () => void }) {
   const Icon = TYPE_ICONS[account.type]
+  // The backend lets only an owner change an account. So the other roles see no action.
+  const isOwner = account.role === 'owner'
   return (
     <li className="flex items-center gap-4 p-4">
       <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-accent text-primary">
@@ -38,6 +49,21 @@ function AccountItem({ account }: { account: AccountPublic }) {
       <span className="rounded-full bg-secondary px-2.5 py-0.5 text-xs font-medium text-secondary-foreground">
         {ACCOUNT_ROLE_NAMES[account.role]}
       </span>
+      {isOwner && (
+        <div className="flex gap-1">
+          {/* The name of the account is in the label, so a screen reader tells the buttons
+              of two accounts apart. */}
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label={`Edit ${account.name}`}
+            title="Edit"
+            onClick={onEdit}
+          >
+            <Pencil aria-hidden="true" />
+          </Button>
+        </div>
+      )}
     </li>
   )
 }
@@ -52,6 +78,8 @@ export function AccountList() {
     refetch,
   } = useQuery(accountsListAllOptions())
   const [adding, setAdding] = useState(false)
+  // The account that the open form changes. No form is open when this is null.
+  const [editing, setEditing] = useState<AccountPublic | null>(null)
 
   const addButton = (
     <Button onClick={() => setAdding(true)}>
@@ -95,11 +123,20 @@ export function AccountList() {
       ) : (
         <ul aria-labelledby="accounts-title" className="divide-y rounded-xl border bg-card">
           {accounts.map((account) => (
-            <AccountItem key={account.id} account={account} />
+            <AccountItem key={account.id} account={account} onEdit={() => setEditing(account)} />
           ))}
         </ul>
       )}
       <AddAccountDialog open={adding} onOpenChange={setAdding} />
+      {editing && (
+        <EditAccountDialog
+          account={editing}
+          open
+          onOpenChange={(open) => {
+            if (!open) setEditing(null)
+          }}
+        />
+      )}
     </section>
   )
 }
