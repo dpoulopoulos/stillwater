@@ -4,7 +4,7 @@ from alembic import context
 from sqlalchemy import create_engine, pool
 from sqlmodel import SQLModel
 
-from app.models import user  # noqa: F401
+from app.models import account, user  # noqa: F401
 from app.settings import DatabaseSettings
 
 # this is the Alembic Config object, which provides
