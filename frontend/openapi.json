@@ -436,6 +436,139 @@
           }
         }
       }
+    },
+    "/api/v1/accounts/{account_id}/members/{user_id}": {
+      "patch": {
+        "tags": [
+          "accounts"
+        ],
+        "summary": "Update Member",
+        "description": "Change the role of a member of an account. Only an owner can do this.\n\nAn owner can change each member, also a different owner, and also themselves. The body has only\n`role`, and the answer is 422 for a different field.\n\nAn account always has one owner or more. The answer is 409 when the change gives the last owner a\nlower role.\n\nThe answer is 404 when the account does not exist, and also when the person who asks is not a member\nof it. The answer is 403 when the person who asks is a member, but not an owner. The answer is 404,\nwith a different message, when the account has no member with this user ID.",
+        "operationId": "accounts-update_member",
+        "parameters": [
+          {
+            "name": "account_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Account Id"
+            }
+          },
+          {
+            "name": "user_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "User Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AccountMemberUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountMemberPublic"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Nobody is signed in."
+          },
+          "403": {
+            "description": "The sign-in gave no verified email address, or the person is not an owner of the account."
+          },
+          "409": {
+            "description": "A different user has the email address of the sign-in, or the action takes the last owner from the account."
+          },
+          "404": {
+            "description": "The person has no account with this ID, or the account has no member with this user ID."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "accounts"
+        ],
+        "summary": "Remove Member",
+        "description": "Take the access to an account from a member.\n\nAn owner can remove each member, also a different owner. Each member can remove themselves, with\ntheir own user ID: this is how a person leaves an account.\n\nAn account always has one owner or more. The answer is 409 when the removal takes the last owner\nfrom the account.\n\nThe answer is 404 when the account does not exist, and also when the person who asks is not a member\nof it. The answer is 403 when the person who asks is not an owner, and removes a different member.\nThe answer is 404, with a different message, when the account has no member with this user ID.",
+        "operationId": "accounts-remove_member",
+        "parameters": [
+          {
+            "name": "account_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Account Id"
+            }
+          },
+          {
+            "name": "user_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "User Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Nobody is signed in."
+          },
+          "403": {
+            "description": "The sign-in gave no verified email address, or the person is not an owner and removes a different member."
+          },
+          "409": {
+            "description": "A different user has the email address of the sign-in, or the action takes the last owner from the account."
+          },
+          "404": {
+            "description": "The person has no account with this ID, or the account has no member with this user ID."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -520,6 +653,20 @@
         ],
         "title": "AccountMemberPublic",
         "description": "What a member of an account learns about a member of the same account."
+      },
+      "AccountMemberUpdate": {
+        "properties": {
+          "role": {
+            "$ref": "#/components/schemas/AccountRole"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "role"
+        ],
+        "title": "AccountMemberUpdate",
+        "description": "What an owner sends to change a member of an account. Only the role can change."
       },
       "AccountPublic": {
         "properties": {

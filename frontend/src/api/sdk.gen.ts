@@ -2,7 +2,7 @@
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { AccountsAddMemberData, AccountsAddMemberErrors, AccountsAddMemberResponses, AccountsCreateData, AccountsCreateErrors, AccountsCreateResponses, AccountsDeleteData, AccountsDeleteErrors, AccountsDeleteResponses, AccountsGetData, AccountsGetErrors, AccountsGetResponses, AccountsListAllData, AccountsListAllErrors, AccountsListAllResponses, AccountsListMembersData, AccountsListMembersErrors, AccountsListMembersResponses, AccountsUpdateData, AccountsUpdateErrors, AccountsUpdateResponses, HealthCheckData, HealthCheckResponses, UsersMeData, UsersMeErrors, UsersMeResponses } from './types.gen';
+import type { AccountsAddMemberData, AccountsAddMemberErrors, AccountsAddMemberResponses, AccountsCreateData, AccountsCreateErrors, AccountsCreateResponses, AccountsDeleteData, AccountsDeleteErrors, AccountsDeleteResponses, AccountsGetData, AccountsGetErrors, AccountsGetResponses, AccountsListAllData, AccountsListAllErrors, AccountsListAllResponses, AccountsListMembersData, AccountsListMembersErrors, AccountsListMembersResponses, AccountsRemoveMemberData, AccountsRemoveMemberErrors, AccountsRemoveMemberResponses, AccountsUpdateData, AccountsUpdateErrors, AccountsUpdateMemberData, AccountsUpdateMemberErrors, AccountsUpdateMemberResponses, AccountsUpdateResponses, HealthCheckData, HealthCheckResponses, UsersMeData, UsersMeErrors, UsersMeResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -126,6 +126,47 @@ export const accountsListMembers = <ThrowOnError extends boolean = false>(option
  */
 export const accountsAddMember = <ThrowOnError extends boolean = false>(options: Options<AccountsAddMemberData, ThrowOnError>): RequestResult<AccountsAddMemberResponses, AccountsAddMemberErrors, ThrowOnError> => (options.client ?? client).post<AccountsAddMemberResponses, AccountsAddMemberErrors, ThrowOnError>({
     url: '/api/v1/accounts/{account_id}/members',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Remove Member
+ *
+ * Take the access to an account from a member.
+ *
+ * An owner can remove each member, also a different owner. Each member can remove themselves, with
+ * their own user ID: this is how a person leaves an account.
+ *
+ * An account always has one owner or more. The answer is 409 when the removal takes the last owner
+ * from the account.
+ *
+ * The answer is 404 when the account does not exist, and also when the person who asks is not a member
+ * of it. The answer is 403 when the person who asks is not an owner, and removes a different member.
+ * The answer is 404, with a different message, when the account has no member with this user ID.
+ */
+export const accountsRemoveMember = <ThrowOnError extends boolean = false>(options: Options<AccountsRemoveMemberData, ThrowOnError>): RequestResult<AccountsRemoveMemberResponses, AccountsRemoveMemberErrors, ThrowOnError> => (options.client ?? client).delete<AccountsRemoveMemberResponses, AccountsRemoveMemberErrors, ThrowOnError>({ url: '/api/v1/accounts/{account_id}/members/{user_id}', ...options });
+
+/**
+ * Update Member
+ *
+ * Change the role of a member of an account. Only an owner can do this.
+ *
+ * An owner can change each member, also a different owner, and also themselves. The body has only
+ * `role`, and the answer is 422 for a different field.
+ *
+ * An account always has one owner or more. The answer is 409 when the change gives the last owner a
+ * lower role.
+ *
+ * The answer is 404 when the account does not exist, and also when the person who asks is not a member
+ * of it. The answer is 403 when the person who asks is a member, but not an owner. The answer is 404,
+ * with a different message, when the account has no member with this user ID.
+ */
+export const accountsUpdateMember = <ThrowOnError extends boolean = false>(options: Options<AccountsUpdateMemberData, ThrowOnError>): RequestResult<AccountsUpdateMemberResponses, AccountsUpdateMemberErrors, ThrowOnError> => (options.client ?? client).patch<AccountsUpdateMemberResponses, AccountsUpdateMemberErrors, ThrowOnError>({
+    url: '/api/v1/accounts/{account_id}/members/{user_id}',
     ...options,
     headers: {
         'Content-Type': 'application/json',

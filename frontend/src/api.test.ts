@@ -9,7 +9,9 @@ import {
   accountsGet,
   accountsListMembers,
   type AccountPublic,
+  accountsRemoveMember,
   accountsUpdate,
+  accountsUpdateMember,
   usersMe,
   type UserPublic,
 } from '@/api'
@@ -282,5 +284,48 @@ test('the client gives the refusal when nobody signed in with the email of a new
 
   expect(data).toBeUndefined()
   expect(response?.status).toBe(404)
+  expect(error).toEqual(refusal)
+})
+
+test('the client sends the new role of a member to the backend', async () => {
+  const member: AccountMemberPublic = {
+    user_id: '9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d',
+    email: 'grace@example.com',
+    name: 'Grace',
+    role: 'writer',
+  }
+  const backend = stubBackend(member)
+  const id = '0b9d4c1e-2f3a-4b5c-8d6e-7f8a9b0c1d2e'
+
+  const { data } = await accountsUpdateMember({
+    path: { account_id: id, user_id: member.user_id },
+    body: { role: 'writer' },
+  })
+
+  const request = backend.mock.calls[0][0]
+  expect(request.method).toBe('PATCH')
+  expect(new URL(request.url).pathname).toBe(`/api/v1/accounts/${id}/members/${member.user_id}`)
+  expect(await request.json()).toEqual({ role: 'writer' })
+  expect(data).toEqual(member)
+  expectTypeOf(data).toEqualTypeOf<AccountMemberPublic | undefined>()
+})
+
+test('the client gives the refusal when a removal takes the last owner from an account', async () => {
+  const refusal = {
+    detail: 'An account must have one owner or more. Make a different member an owner first.',
+  }
+  const backend = stubBackend(refusal, 409)
+  const id = '0b9d4c1e-2f3a-4b5c-8d6e-7f8a9b0c1d2e'
+  const userId = '6f1c2a34-5b6d-4e7f-8a9b-0c1d2e3f4a5b'
+
+  const { data, error, response } = await accountsRemoveMember({
+    path: { account_id: id, user_id: userId },
+  })
+
+  const request = backend.mock.calls[0][0]
+  expect(request.method).toBe('DELETE')
+  expect(new URL(request.url).pathname).toBe(`/api/v1/accounts/${id}/members/${userId}`)
+  expect(data).toBeUndefined()
+  expect(response?.status).toBe(409)
   expect(error).toEqual(refusal)
 })

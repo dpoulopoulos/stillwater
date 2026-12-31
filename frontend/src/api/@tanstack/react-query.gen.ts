@@ -3,8 +3,8 @@
 import { type DefaultError, queryOptions, type UseMutationOptions } from '@tanstack/react-query';
 
 import { client } from '../client.gen';
-import { accountsAddMember, accountsCreate, accountsDelete, accountsGet, accountsListAll, accountsListMembers, accountsUpdate, healthCheck, type Options, usersMe } from '../sdk.gen';
-import type { AccountsAddMemberData, AccountsAddMemberError, AccountsAddMemberResponse, AccountsCreateData, AccountsCreateError, AccountsCreateResponse, AccountsDeleteData, AccountsDeleteError, AccountsDeleteResponse, AccountsGetData, AccountsGetError, AccountsGetResponse, AccountsListAllData, AccountsListAllResponse, AccountsListMembersData, AccountsListMembersError, AccountsListMembersResponse, AccountsUpdateData, AccountsUpdateError, AccountsUpdateResponse, HealthCheckData, HealthCheckResponse, UsersMeData, UsersMeResponse } from '../types.gen';
+import { accountsAddMember, accountsCreate, accountsDelete, accountsGet, accountsListAll, accountsListMembers, accountsRemoveMember, accountsUpdate, accountsUpdateMember, healthCheck, type Options, usersMe } from '../sdk.gen';
+import type { AccountsAddMemberData, AccountsAddMemberError, AccountsAddMemberResponse, AccountsCreateData, AccountsCreateError, AccountsCreateResponse, AccountsDeleteData, AccountsDeleteError, AccountsDeleteResponse, AccountsGetData, AccountsGetError, AccountsGetResponse, AccountsListAllData, AccountsListAllResponse, AccountsListMembersData, AccountsListMembersError, AccountsListMembersResponse, AccountsRemoveMemberData, AccountsRemoveMemberError, AccountsRemoveMemberResponse, AccountsUpdateData, AccountsUpdateError, AccountsUpdateMemberData, AccountsUpdateMemberError, AccountsUpdateMemberResponse, AccountsUpdateResponse, HealthCheckData, HealthCheckResponse, UsersMeData, UsersMeResponse } from '../types.gen';
 
 export type QueryKey<TOptions extends Options> = [
     Pick<TOptions, 'baseUrl' | 'body' | 'headers' | 'path' | 'query'> & {
@@ -236,6 +236,64 @@ export const accountsAddMemberMutation = (options?: Partial<Options<AccountsAddM
     const mutationOptions: UseMutationOptions<AccountsAddMemberResponse, AccountsAddMemberError, Options<AccountsAddMemberData>> = {
         mutationFn: async (fnOptions) => {
             const { data } = await accountsAddMember({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * Remove Member
+ *
+ * Take the access to an account from a member.
+ *
+ * An owner can remove each member, also a different owner. Each member can remove themselves, with
+ * their own user ID: this is how a person leaves an account.
+ *
+ * An account always has one owner or more. The answer is 409 when the removal takes the last owner
+ * from the account.
+ *
+ * The answer is 404 when the account does not exist, and also when the person who asks is not a member
+ * of it. The answer is 403 when the person who asks is not an owner, and removes a different member.
+ * The answer is 404, with a different message, when the account has no member with this user ID.
+ */
+export const accountsRemoveMemberMutation = (options?: Partial<Options<AccountsRemoveMemberData>>): UseMutationOptions<AccountsRemoveMemberResponse, AccountsRemoveMemberError, Options<AccountsRemoveMemberData>> => {
+    const mutationOptions: UseMutationOptions<AccountsRemoveMemberResponse, AccountsRemoveMemberError, Options<AccountsRemoveMemberData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await accountsRemoveMember({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * Update Member
+ *
+ * Change the role of a member of an account. Only an owner can do this.
+ *
+ * An owner can change each member, also a different owner, and also themselves. The body has only
+ * `role`, and the answer is 422 for a different field.
+ *
+ * An account always has one owner or more. The answer is 409 when the change gives the last owner a
+ * lower role.
+ *
+ * The answer is 404 when the account does not exist, and also when the person who asks is not a member
+ * of it. The answer is 403 when the person who asks is a member, but not an owner. The answer is 404,
+ * with a different message, when the account has no member with this user ID.
+ */
+export const accountsUpdateMemberMutation = (options?: Partial<Options<AccountsUpdateMemberData>>): UseMutationOptions<AccountsUpdateMemberResponse, AccountsUpdateMemberError, Options<AccountsUpdateMemberData>> => {
+    const mutationOptions: UseMutationOptions<AccountsUpdateMemberResponse, AccountsUpdateMemberError, Options<AccountsUpdateMemberData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await accountsUpdateMember({
                 ...options,
                 ...fnOptions,
                 throwOnError: true

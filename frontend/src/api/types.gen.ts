@@ -58,6 +58,15 @@ export type AccountMemberPublic = {
 };
 
 /**
+ * AccountMemberUpdate
+ *
+ * What an owner sends to change a member of an account. Only the role can change.
+ */
+export type AccountMemberUpdate = {
+    role: AccountRole;
+};
+
+/**
  * AccountPublic
  *
  * What a client learns about an account. It has no balance for now.
@@ -520,3 +529,103 @@ export type AccountsAddMemberResponses = {
 };
 
 export type AccountsAddMemberResponse = AccountsAddMemberResponses[keyof AccountsAddMemberResponses];
+
+export type AccountsRemoveMemberData = {
+    body?: never;
+    path: {
+        /**
+         * Account Id
+         */
+        account_id: string;
+        /**
+         * User Id
+         */
+        user_id: string;
+    };
+    query?: never;
+    url: '/api/v1/accounts/{account_id}/members/{user_id}';
+};
+
+export type AccountsRemoveMemberErrors = {
+    /**
+     * Nobody is signed in.
+     */
+    401: unknown;
+    /**
+     * The sign-in gave no verified email address, or the person is not an owner and removes a different member.
+     */
+    403: unknown;
+    /**
+     * The person has no account with this ID, or the account has no member with this user ID.
+     */
+    404: unknown;
+    /**
+     * A different user has the email address of the sign-in, or the action takes the last owner from the account.
+     */
+    409: unknown;
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type AccountsRemoveMemberError = AccountsRemoveMemberErrors[keyof AccountsRemoveMemberErrors];
+
+export type AccountsRemoveMemberResponses = {
+    /**
+     * Successful Response
+     */
+    204: void;
+};
+
+export type AccountsRemoveMemberResponse = AccountsRemoveMemberResponses[keyof AccountsRemoveMemberResponses];
+
+export type AccountsUpdateMemberData = {
+    body: AccountMemberUpdate;
+    path: {
+        /**
+         * Account Id
+         */
+        account_id: string;
+        /**
+         * User Id
+         */
+        user_id: string;
+    };
+    query?: never;
+    url: '/api/v1/accounts/{account_id}/members/{user_id}';
+};
+
+export type AccountsUpdateMemberErrors = {
+    /**
+     * Nobody is signed in.
+     */
+    401: unknown;
+    /**
+     * The sign-in gave no verified email address, or the person is not an owner of the account.
+     */
+    403: unknown;
+    /**
+     * The person has no account with this ID, or the account has no member with this user ID.
+     */
+    404: unknown;
+    /**
+     * A different user has the email address of the sign-in, or the action takes the last owner from the account.
+     */
+    409: unknown;
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type AccountsUpdateMemberError = AccountsUpdateMemberErrors[keyof AccountsUpdateMemberErrors];
+
+export type AccountsUpdateMemberResponses = {
+    /**
+     * Successful Response
+     */
+    200: AccountMemberPublic;
+};
+
+export type AccountsUpdateMemberResponse = AccountsUpdateMemberResponses[keyof AccountsUpdateMemberResponses];
