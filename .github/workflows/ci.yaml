@@ -61,7 +61,7 @@ jobs:
         run: uv run ruff check .
 
       - name: Check the types
-        run: uv run mypy src tests migrations
+        run: uv run mypy src tests migrations scripts
 
       # Fails on a broken migration setup, or on a table with no migration.
       - name: Check the migrations
