@@ -1,0 +1,90 @@
+# The default set: the categories that each person gets one time, at the first sign-in.
+#
+# Change this file before the first deployment. A change is only for the people who sign in
+# after it. The people from before keep their categories.
+#
+# The rules:
+# - `expense` and `income` are the two kinds. Each one has a list of top categories.
+# - A top category has a `name`, and can have `children`: a list of names. A child has no children.
+# - A name has 1 to 100 characters.
+# - Two top categories cannot have the same name, also when one is an expense and one is an income.
+# - Two children of one top category cannot have the same name.
+# - The case of the letters makes no difference: "Food" and "food" are the same name.
+# - Put a name in quotes when it is a number, or a word such as yes, no, true, false or null.
+#
+# The app reads this file at its start. With a file that breaks a rule, the app does not start,
+# and the error tells which rule.
+
+expense:
+  - name: Housing
+    children:
+      - Rent / Mortgage
+      - Utilities
+      - Internet & Phone
+      - Home Maintenance
+      - Home Insurance
+  - name: Food & Drink
+    children:
+      - Groceries
+      - Restaurants
+      - Cafes
+      - Takeaway & Delivery
+  - name: Transport
+    children:
+      - Fuel
+      - Public Transport
+      - Taxi & Rideshare
+      - Parking & Tolls
+      - Car Maintenance
+      - Car Insurance
+  - name: Shopping
+    children:
+      - Clothing
+      - Electronics
+      - Household Goods
+      - Gifts
+  - name: Health
+    children:
+      - Pharmacy
+      - Doctor & Dentist
+      - Health Insurance
+      - Fitness
+  - name: Entertainment
+    children:
+      - Subscriptions
+      - Events & Cinema
+      - Books
+      - Games
+      - Hobbies
+  - name: Travel
+    children:
+      - Flights
+      - Accommodation
+      - Activities
+  - name: Personal Care
+    children:
+      - Hair & Beauty
+      - Cosmetics
+  - name: Education
+    children:
+      - Courses & Tuition
+      - Books & Materials
+  - name: Financial
+    children:
+      - Bank Fees
+      - Loan Interest
+      - Taxes
+      - Savings & Investments
+  - name: Family & Pets
+    children:
+      - Childcare
+      - School
+      - Pet Food
+      - Vet
+  - name: Other
+    children:
+      - Uncategorized
+
+income:
+  - name: Salary
+  - name: Other income
