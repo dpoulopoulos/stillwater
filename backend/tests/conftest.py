@@ -7,6 +7,7 @@ from typing import Annotated
 from urllib.parse import urlsplit
 
 import httpx2
+import jinja2
 import pytest
 from alembic import command
 from alembic.config import Config
@@ -30,7 +31,7 @@ os.environ["GOOGLE_REDIRECT_URI"] = "http://localhost:8000/api/auth/google/callb
 os.environ["SMTP_HOST"] = "smtp.example.com"
 os.environ["EMAIL_FROM"] = "stillwater@example.com"
 
-from app import database, mail
+from app import database, email_templates, mail
 from app.auth import GOOGLE_ISSUER, google_config
 from app.exceptions import ConflictError, NotFoundError, ValidationError
 from app.main import app, create_app
@@ -255,6 +256,25 @@ def message() -> EmailMessage:
     email["Subject"] = "A subject"
     email.set_content("A text.")
     return email
+
+
+@pytest.fixture
+def sample_email(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> str:
+    """Add the templates of a sample email to the templates of the app, and give the name of the email.
+
+    The email needs one value, `name`. The files are in a folder that pytest removes.
+    """
+    (tmp_path / "sample.txt").write_text("Hello {{ name }}.\n")
+    (tmp_path / "sample.html").write_text(
+        '{% extends "base.html" %}\n'
+        '{% from "components.html" import paragraph %}\n'
+        "{% block content %}{% call paragraph() %}Hello {{ name }}.{% endcall %}{% endblock %}\n"
+    )
+    templates_of_the_app = email_templates.environment.loader
+    assert templates_of_the_app is not None
+    both = jinja2.ChoiceLoader([jinja2.FileSystemLoader(tmp_path), templates_of_the_app])
+    monkeypatch.setattr(email_templates.environment, "loader", both)
+    return "sample"
 
 
 @pytest.fixture
