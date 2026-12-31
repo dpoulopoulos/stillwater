@@ -6,6 +6,12 @@
     {% from "components.html" import heading, paragraph %}
     {% call heading() %}Welcome{% endcall %}
     {% call paragraph() %}Your account is ready.{% endcall %}
+
+  A feature is one thing that the app does. It has an icon and a title, and the caller gives its text.
+  The icon is the name of a picture that the email carries:
+
+    {% from "components.html" import feature %}
+    {% call feature("target", "Budgets") %}Set a limit for each month.{% endcall %}
 #}
 
 {% macro heading() -%}
@@ -14,4 +20,19 @@
 
 {% macro paragraph() -%}
 <p style="margin:0 0 12px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:16px;line-height:24px;color:#0f2a2e;">{{ caller() }}</p>
+{%- endmacro %}
+
+{% macro feature(icon, title) -%}
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 16px;">
+  <tr>
+    <td width="48" style="width:48px;padding:2px 0 0;vertical-align:top;">
+      {# The picture goes with the email, and `cid:` finds it. It has no text, because the title says the same. #}
+      <img src="cid:{{ icon }}" width="36" height="36" alt="" style="display:block;border:0;">
+    </td>
+    <td style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:22px;color:#4a6165;">
+      <strong style="display:block;font-size:16px;line-height:24px;font-weight:600;color:#0f2a2e;">{{ title }}</strong>
+      {{ caller() }}
+    </td>
+  </tr>
+</table>
 {%- endmacro %}

@@ -5,7 +5,7 @@ from email.message import EmailMessage
 import pytest
 
 from app import welcome
-from tests.email_parts import html_of, text_of
+from tests.email_parts import html_of, images_of, text_of
 
 
 def test_welcome_email_goes_to_the_address_of_the_user(outbox: list[EmailMessage], user_id: uuid.UUID) -> None:
@@ -22,6 +22,32 @@ def test_welcome_email_says_that_the_account_is_ready(outbox: list[EmailMessage]
     [message] = outbox
     assert "Your Stillwater account is ready." in text_of(message)
     assert "Your Stillwater account is ready." in html_of(message)
+
+
+def test_welcome_email_tells_what_a_person_can_do_with_the_app(outbox: list[EmailMessage], user_id: uuid.UUID) -> None:
+    welcome.send_welcome_email(user_id, "ada@example.com", "Ada Lovelace")
+
+    [message] = outbox
+    assert len(welcome.WELCOME_FEATURES) == 4
+    for feature in welcome.WELCOME_FEATURES:
+        # The two parts say the same.
+        assert f"- {feature.title}: {feature.text}\n" in text_of(message)
+        assert f"{feature.title}</strong>" in html_of(message)
+        assert feature.text in html_of(message)
+        # A longer sentence takes two lines in the email.
+        assert len(feature.text) < 50
+
+
+def test_welcome_email_carries_an_icon_for_each_feature(outbox: list[EmailMessage], user_id: uuid.UUID) -> None:
+    welcome.send_welcome_email(user_id, "ada@example.com", "Ada Lovelace")
+
+    [message] = outbox
+    images = images_of(message)
+    assert set(images) == {"wallet", "users", "target", "chart-pie"}
+    for feature in welcome.WELCOME_FEATURES:
+        # The HTML shows the picture that the email carries.
+        assert f'src="cid:{feature.icon}"' in html_of(message)
+        assert images[feature.icon].startswith(b"\x89PNG")
 
 
 def test_welcome_email_has_the_logo_above_the_content(outbox: list[EmailMessage], user_id: uuid.UUID) -> None:
