@@ -3,9 +3,15 @@ import '@testing-library/jest-dom/vitest'
 import { cleanup } from '@testing-library/react'
 import { afterEach } from 'vitest'
 
+import { client } from '@/api/client.gen'
+
 // Vitest runs without globals, so Testing Library cannot register its own
 // cleanup. Unmount between tests here, or a test finds the DOM of the
 // previous test still on screen.
 afterEach(() => {
   cleanup()
 })
+
+// A browser adds the address of the page to the path of a request. Node, which runs the
+// tests, cannot do that. So the tests give the API client a full address.
+client.setConfig({ baseUrl: 'http://localhost' })
