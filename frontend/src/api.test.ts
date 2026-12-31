@@ -1,22 +1,10 @@
 import { type DefaultError, QueryClient } from '@tanstack/react-query'
-import { afterEach, expect, expectTypeOf, test, vi } from 'vitest'
+import { expect, expectTypeOf, test, vi } from 'vitest'
 
 import { usersMe, type UserPublic } from '@/api'
 import { usersMeOptions } from '@/api/@tanstack/react-query.gen'
 import { ApiError } from '@/lib/api-error'
-
-afterEach(() => {
-  vi.unstubAllGlobals()
-})
-
-/** Put a backend with one fixed answer in the place of `fetch`. Return the mock, to read the requests. */
-function stubBackend(body: unknown, status = 200) {
-  const backend = vi.fn<(request: Request) => Promise<Response>>(async () =>
-    Response.json(body, { status }),
-  )
-  vi.stubGlobal('fetch', backend)
-  return backend
-}
+import { stubBackend } from '@/test/backend'
 
 test('the client asks the backend for the signed-in user', async () => {
   const user: UserPublic = { email: 'ada@example.com', name: 'Ada' }

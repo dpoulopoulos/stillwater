@@ -1,11 +1,11 @@
-import { afterEach, expect, test, vi } from 'vitest'
+import { afterEach, expect, test } from 'vitest'
 
 import { usersMeOptions } from '@/api/@tanstack/react-query.gen'
 import { ApiError } from '@/lib/api-error'
 import { queryClient, shouldRetry } from '@/lib/query-client'
+import { stubBackend } from '@/test/backend'
 
 afterEach(() => {
-  vi.unstubAllGlobals()
   // The query client of the app is the same in each test. Empty its cache.
   queryClient.clear()
 })
@@ -31,8 +31,7 @@ test('a query that gets no answer is tried again', () => {
 })
 
 test('the query client of the app fails at once when the backend refuses', async () => {
-  const backend = vi.fn(async () => Response.json({ detail: 'Not authenticated' }, { status: 401 }))
-  vi.stubGlobal('fetch', backend)
+  const backend = stubBackend({ detail: 'Not authenticated' }, 401)
 
   const query = queryClient.fetchQuery(usersMeOptions())
 
