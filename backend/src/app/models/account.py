@@ -3,7 +3,7 @@ from datetime import datetime
 from enum import StrEnum
 from typing import Annotated
 
-from pydantic import AfterValidator, BaseModel, StringConstraints
+from pydantic import AfterValidator, BaseModel, ConfigDict, StringConstraints
 from pydantic_core import PydanticCustomError
 from sqlalchemy import CheckConstraint, UniqueConstraint
 from sqlmodel import AutoString, Field, SQLModel
@@ -92,6 +92,21 @@ class AccountCreate(BaseModel):
     name: AccountName
     type: AccountType
     currency: CurrencyCode
+
+
+class AccountUpdate(BaseModel):
+    """What a client sends to change an account. A field with no value, or with null, stays as it is.
+
+    The rules for the values are the same as for a new account.
+    """
+
+    # A field that is not in this list is refused, and not ignored. So a client that sends `currency`
+    # learns that the currency did not change. The amounts of an account are in its currency, so a
+    # change makes them wrong.
+    model_config = ConfigDict(extra="forbid")
+
+    name: AccountName | None = None
+    type: AccountType | None = None
 
 
 class AccountPublic(BaseModel):
