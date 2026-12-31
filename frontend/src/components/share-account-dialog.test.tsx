@@ -482,3 +482,83 @@ test('the dialog shows an error message when the backend fails for a member', as
     'The server does not answer. Try again in a moment.',
   )
 })
+
+test.each(['owner', 'writer', 'reader'] as const)(
+  'a %s sees the action that leaves the account on their own row only',
+  async (role) => {
+    stubRoutes({ [`GET ${MEMBERS_PATH}`]: { body: [{ ...adaMember, role }, grace, hedy] } })
+
+    renderDialog({ ...everyday, role })
+
+    const row = await findMember('Ada Lovelace')
+    expect(within(row).getByRole('button', { name: 'Leave' })).toBeInTheDocument()
+    expect(screen.getAllByRole('button', { name: 'Leave' })).toHaveLength(1)
+  },
+)
+
+test('the dialog asks the person to confirm before the person leaves', async () => {
+  const backend = stubRoutes({
+    [`GET ${MEMBERS_PATH}`]: { body: [{ ...adaMember, role: 'reader' }, hedy] },
+  })
+  const onOpenChange = renderDialog({ ...everyday, role: 'reader' })
+
+  await userEvent.click(await screen.findByRole('button', { name: 'Leave' }))
+
+  expect(screen.getByRole('alertdialog', { name: 'Leave Everyday?' })).toBeInTheDocument()
+  // Nothing goes before the person confirms: the one request is the read of the members.
+  expect(backend).toHaveBeenCalledTimes(1)
+  expect(onOpenChange).not.toHaveBeenCalled()
+})
+
+test.each(['owner', 'writer', 'reader'] as const)(
+  'the dialog closes after a %s leaves the account',
+  async (role) => {
+    const backend = stubRoutes({
+      [`GET ${MEMBERS_PATH}`]: { body: [{ ...adaMember, role }, hedy] },
+      // The real backend answers 204 with no body.
+      [`DELETE ${ADA_PATH}`]: { status: 204 },
+      'GET /api/v1/accounts': { body: [] },
+    })
+    const onOpenChange = renderDialog({ ...everyday, role })
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Leave' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Leave account' }))
+
+    await vi.waitFor(() => expect(onOpenChange).toHaveBeenCalledExactlyOnceWith(false))
+    const request = backend.mock.calls[1][0]
+    expect(request.method).toBe('DELETE')
+    expect(new URL(request.url).pathname).toBe(ADA_PATH)
+    // The person cannot read the members now, so the dialog does not ask for them again.
+    expect(backend).toHaveBeenCalledTimes(2)
+  },
+)
+
+test('the dialog stays open when the person does not confirm', async () => {
+  const backend = stubRoutes({
+    [`GET ${MEMBERS_PATH}`]: { body: [{ ...adaMember, role: 'reader' }, hedy] },
+  })
+  const onOpenChange = renderDialog({ ...everyday, role: 'reader' })
+
+  await userEvent.click(await screen.findByRole('button', { name: 'Leave' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+
+  expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+  expect(screen.getByRole('dialog', { name: 'Share Everyday' })).toBeInTheDocument()
+  expect(onOpenChange).not.toHaveBeenCalled()
+  expect(backend).toHaveBeenCalledTimes(1)
+})
+
+test('the dialog stays open when the last owner cannot leave', async () => {
+  const detail = 'An account must have one owner or more. Make a different member an owner first.'
+  stubRoutes({
+    [`GET ${MEMBERS_PATH}`]: { body: [adaMember, grace] },
+    [`DELETE ${ADA_PATH}`]: { body: { detail }, status: 409 },
+  })
+  const onOpenChange = renderDialog()
+
+  await userEvent.click(await screen.findByRole('button', { name: 'Leave' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Leave account' }))
+
+  expect(await screen.findByRole('alert')).toHaveTextContent(detail)
+  expect(onOpenChange).not.toHaveBeenCalled()
+})
