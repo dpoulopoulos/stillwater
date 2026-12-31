@@ -4,6 +4,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastgate import Provider, add_session_middleware, create_router
 
+from app.api.operation_id import operation_id
 from app.api.router import api_router
 from app.auth import google_config
 from app.database import get_engine
@@ -35,6 +36,8 @@ def create_app(google: Provider | None = None) -> FastAPI:
     app = FastAPI(
         title="stillwater",
         lifespan=lifespan,
+        # Each route needs a tag, or this raises.
+        generate_unique_id_function=operation_id,
         # The docs are below /api too, so the backend uses no path outside /api.
         docs_url="/api/docs",
         redoc_url="/api/redoc",

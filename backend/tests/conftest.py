@@ -137,7 +137,8 @@ def browser(google: FakeGoogle, monkeypatch: pytest.MonkeyPatch) -> TestClient:
     get_settings.cache_clear()
     test_app = create_app(Provider(google_config(get_settings()), transport=httpx2.MockTransport(google.handle)))
 
-    @test_app.get("/who")
+    # The app makes the operation ID from the tag, so the route needs one.
+    @test_app.get("/who", tags=["test"])
     def who(user: Annotated[User, Depends(current_user)]) -> User:
         return user
 

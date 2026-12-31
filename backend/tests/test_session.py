@@ -9,7 +9,7 @@ from app.main import create_app
 def session_cookie_of(app: FastAPI) -> str:
     """Give the Set-Cookie header of a route that writes to the session, in lower case."""
 
-    @app.get("/write")
+    @app.get("/write", tags=["test"])
     def write(request: Request) -> None:
         request.session["key"] = "value"
 

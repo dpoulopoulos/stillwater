@@ -4,7 +4,8 @@ from app.api.routes import health, me
 
 # The data routes. Scripts with an API token and the MCP server use them, so their paths are a promise.
 # The version lets us change the API later and keep the old one alive.
-# To add a data route, include its router here.
+# To add a data route, include its router here. Give the router a tag: the operation ID of a route
+# comes from the tag and the name of its function.
 v1_router = APIRouter(prefix="/v1")
 v1_router.include_router(me.router)
 
