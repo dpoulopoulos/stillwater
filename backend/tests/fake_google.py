@@ -27,6 +27,13 @@ class FakeGoogle:
         self.client_secret = client_secret
         # The address of each request that the fake received, in order.
         self.calls: list[str] = []
+        # What Google says about the person who signs in. A test can change a value, or remove one.
+        self.person: dict[str, object] = {
+            "sub": "google-user-1",
+            "email": "ada@example.com",
+            "email_verified": True,
+            "name": "Ada Lovelace",
+        }
         # The values of each sign-in in progress, by its code.
         self._sign_ins: dict[str, dict[str, str]] = {}
 
@@ -76,14 +83,11 @@ class FakeGoogle:
         now = int(time.time())
         claims = {
             "iss": ISSUER,
-            "sub": "google-user-1",
             "aud": self.client_id,
             "exp": now + 300,
             "iat": now,
             "nonce": sign_in["nonce"],
-            "email": "ada@example.com",
-            "email_verified": True,
-            "name": "Ada Lovelace",
+            **self.person,
         }
         id_token = jwt.encode({"alg": "RS256", "kid": _SIGNING_KEY.kid}, claims, _SIGNING_KEY)
         answer = {"access_token": "access-token-1", "token_type": "Bearer", "expires_in": 300, "id_token": id_token}

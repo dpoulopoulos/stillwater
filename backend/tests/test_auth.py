@@ -50,6 +50,19 @@ def test_callback_signs_the_person_in(browser: TestClient, sign_in: Callable[[],
     }
 
 
+def test_callback_signs_in_the_person_that_google_names(
+    browser: TestClient, google: FakeGoogle, sign_in: Callable[[], httpx2.Response]
+) -> None:
+    google.person["email"] = "grace@example.com"
+    google.person["email_verified"] = False
+    del google.person["name"]
+
+    sign_in()
+
+    who = browser.get("/who").json()
+    assert (who["email"], who["email_verified"], who["name"]) == ("grace@example.com", False, None)
+
+
 def test_callback_refuses_a_browser_that_did_not_start_a_sign_in(browser: TestClient, google: FakeGoogle) -> None:
     response = browser.get("/api/auth/google/callback", params={"code": "code-1", "state": "a-state"})
 
