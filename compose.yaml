@@ -40,6 +40,9 @@ services:
     depends_on:
       db:
         condition: service_healthy
+      # The backend sends its emails to the mail catcher.
+      mailpit:
+        condition: service_started
     # The secrets and the settings of your machine. Copy .env.example to .env first.
     # The file is optional here, so `docker compose up db` works without it for the tests.
     # The backend does not start without its values.
@@ -49,6 +52,12 @@ services:
     environment:
       # The app does not start without a valid value.
       DATABASE_URL: postgresql+psycopg://stillwater:stillwater@db:5432/stillwater
+      # The mail catcher. It has no TLS.
+      SMTP_HOST: mailpit
+      SMTP_PORT: "1025"
+      SMTP_TLS: "false"
+      # The address that each email comes from.
+      EMAIL_FROM: stillwater@example.com
     ports:
       - "127.0.0.1:8000:8000"
     volumes:
