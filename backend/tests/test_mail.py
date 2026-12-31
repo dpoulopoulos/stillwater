@@ -5,6 +5,7 @@ from email.message import EmailMessage
 import pytest
 
 from app import mail
+from tests.email_parts import html_of, text_of
 from tests.fake_smtp import FakeSmtp
 
 # Python reads this line before the fake sender of the tests replaces the real one.
@@ -110,6 +111,29 @@ def test_send_email_sends_the_subject_and_the_text_to_the_address(outbox: list[E
     assert message["Subject"] == "A subject"
     assert message.get_content_type() == "text/plain"
     assert message.get_content() == "A text.\n"
+
+
+def test_send_email_with_html_sends_the_html_and_the_text(outbox: list[EmailMessage]) -> None:
+    mail.send_email("ada@example.com", "A subject", "A text.", "<p>A text.</p>")
+
+    [message] = outbox
+    # An email client shows one of the two parts: the HTML, or the text when it cannot show HTML.
+    assert message.get_content_type() == "multipart/alternative"
+    assert text_of(message) == "A text.\n"
+    assert html_of(message) == "<p>A text.</p>\n"
+
+
+def test_send_email_puts_the_html_after_the_text(outbox: list[EmailMessage]) -> None:
+    mail.send_email("ada@example.com", "A subject", "A text.", "<p>A text.</p>")
+
+    # An email client prefers the last part that it can show.
+    assert [part.get_content_type() for part in outbox[0].iter_parts()] == ["text/plain", "text/html"]
+
+
+def test_send_email_keeps_the_letters_of_the_html_that_are_not_ascii(outbox: list[EmailMessage]) -> None:
+    mail.send_email("ada@example.com", "A subject", "Το ποσό είναι 5 €.", "<p>Το ποσό είναι 5 €.</p>")
+
+    assert html_of(outbox[0]) == "<p>Το ποσό είναι 5 €.</p>\n"
 
 
 def test_send_email_comes_from_the_sender_address_of_the_settings(
