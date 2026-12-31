@@ -75,6 +75,10 @@ def fresh_caches() -> Iterator[None]:
     get_database_settings.cache_clear()
     database.get_engine.cache_clear()
     yield
+    # Close the connections of the engine of the test. Without this, a connection stays open until Python
+    # removes its engine from the memory, and a full run uses all the connections that Postgres permits.
+    if database.get_engine.cache_info().currsize:
+        database.get_engine().dispose()
     get_settings.cache_clear()
     get_database_settings.cache_clear()
     database.get_engine.cache_clear()
