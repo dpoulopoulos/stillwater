@@ -6,12 +6,13 @@ from app.exceptions.base_exceptions import (
     ServiceError,
     ValidationError,
 )
-from app.exceptions.user_exceptions import EmailNotVerifiedError
+from app.exceptions.user_exceptions import EmailInUseError, EmailNotVerifiedError
 
 __all__ = [
     "AccountActionForbiddenError",
     "AccountNotFoundError",
     "ConflictError",
+    "EmailInUseError",
     "EmailNotVerifiedError",
     "ForbiddenError",
     "NotFoundError",

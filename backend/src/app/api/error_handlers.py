@@ -9,6 +9,7 @@ from app.exceptions import (
     AccountActionForbiddenError,
     AccountNotFoundError,
     ConflictError,
+    EmailInUseError,
     EmailNotVerifiedError,
     ForbiddenError,
     NotFoundError,
@@ -45,6 +46,7 @@ def user_exception_mappings() -> dict[type[ServiceError], int]:
     return {
         # The app knows who the person is, but does not let them in.
         EmailNotVerifiedError: status.HTTP_403_FORBIDDEN,
+        EmailInUseError: status.HTTP_409_CONFLICT,
     }
 
 

@@ -4,6 +4,7 @@ from app.exceptions import (
     AccountActionForbiddenError,
     AccountNotFoundError,
     ConflictError,
+    EmailInUseError,
     ForbiddenError,
     NotFoundError,
     ServiceError,
@@ -30,3 +31,7 @@ def test_an_account_that_is_not_found_is_a_thing_that_is_not_there() -> None:
 
 def test_an_account_action_that_the_role_does_not_permit_is_an_action_with_no_right() -> None:
     assert issubclass(AccountActionForbiddenError, ForbiddenError)
+
+
+def test_an_email_that_a_different_user_has_is_a_thing_that_is_already_there() -> None:
+    assert issubclass(EmailInUseError, ConflictError)
