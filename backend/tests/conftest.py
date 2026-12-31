@@ -38,6 +38,7 @@ from app.auth import GOOGLE_ISSUER, google_config
 from app.exceptions import ConflictError, ForbiddenError, NotFoundError, ValidationError
 from app.main import app, create_app
 from app.models.account import Account, AccountMember, AccountRole, AccountType
+from app.models.category import Category, CategoryKind
 from app.models.user import User as StoredUser
 from app.repositories.account import AccountRepository
 from app.repositories.account_member import AccountMemberRepository
@@ -196,6 +197,38 @@ def add_member(session: Session) -> Callable[[Account, StoredUser, AccountRole],
         return member
 
     return do_add_member
+
+
+@pytest.fixture
+def add_category(session: Session) -> Callable[[StoredUser, str, CategoryKind], Category]:
+    """Give a test a function that puts a top category of a user in the database, with the given name and kind.
+
+    The `session` fixture removes the rows after the test.
+    """
+
+    def do_add_category(user: StoredUser, name: str, kind: CategoryKind) -> Category:
+        category = Category(user_id=user.id, name=name, kind=kind)
+        session.add(category)
+        session.flush()
+        return category
+
+    return do_add_category
+
+
+@pytest.fixture
+def add_child(session: Session) -> Callable[[Category, str], Category]:
+    """Give a test a function that puts a child of a category in the database, with the given name.
+
+    The child gets the owner and the kind of its parent. The `session` fixture removes the rows after the test.
+    """
+
+    def do_add_child(parent: Category, name: str) -> Category:
+        child = Category(user_id=parent.user_id, parent_id=parent.id, name=name, kind=parent.kind)
+        session.add(child)
+        session.flush()
+        return child
+
+    return do_add_child
 
 
 @pytest.fixture
