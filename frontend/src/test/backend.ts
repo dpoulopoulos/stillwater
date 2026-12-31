@@ -12,8 +12,11 @@ export function stubBackend(body: unknown, status = 200) {
   return backend
 }
 
-/** One answer of the backend: the body and the status code. The status is 200 by default. */
-type Answer = { body: unknown; status?: number }
+/**
+ * One answer of the backend: the body and the status code. The status is 200 by default.
+ * An answer with no `body` has no body, as a 204 of the backend.
+ */
+type Answer = { body?: unknown; status?: number }
 
 /**
  * Put a backend with one answer for each route in the place of `fetch`. The key of a route is
@@ -26,6 +29,7 @@ export function stubRoutes(routes: Record<string, Answer | ((request: Request) =
     const route = routes[`${request.method} ${new URL(request.url).pathname}`]
     if (route === undefined) return Response.json({ detail: 'Not Found' }, { status: 404 })
     const { body, status = 200 } = typeof route === 'function' ? route(request) : route
+    if (body === undefined) return new Response(null, { status })
     return Response.json(body, { status })
   })
   vi.stubGlobal('fetch', backend)

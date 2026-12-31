@@ -37,3 +37,14 @@ test('the backend with routes answers 404 for a route that is not in the list', 
 
   expect(response.status).toBe(404)
 })
+
+test('the backend with routes gives an answer with no body', async () => {
+  stubRoutes({ 'DELETE /api/v1/accounts/1': { status: 204 } })
+
+  const response = await fetch(
+    new Request('http://localhost/api/v1/accounts/1', { method: 'DELETE' }),
+  )
+
+  expect(response.status).toBe(204)
+  expect(await response.text()).toBe('')
+})
