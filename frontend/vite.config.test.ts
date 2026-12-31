@@ -74,3 +74,14 @@ test('the backend is at port 8000 of this machine by default', async () => {
   const rules = Object.values(config.server.proxy ?? {})
   expect(rules).toMatchObject([{ target: 'http://localhost:8000' }])
 })
+
+test('the dev server builds the styles with Tailwind CSS', async () => {
+  const address = await startVite()
+
+  // With `direct`, the Vite server gives the built CSS, not a JavaScript module.
+  const response = await fetch(`${address}/src/index.css?direct`)
+
+  expect(response.status).toBe(200)
+  // Tailwind CSS puts its name at the top of the CSS that it builds.
+  expect(await response.text()).toContain('tailwindcss v4')
+})
