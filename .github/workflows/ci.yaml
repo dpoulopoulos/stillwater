@@ -155,3 +155,20 @@ jobs:
             echo "::error::The schema or the API client is not current. Run 'pnpm generate:api' in the frontend folder and commit the result."
             exit 1
           fi
+
+  # The other jobs do not use Docker. Without this job, an update of a base image
+  # can break `docker compose up` while all the checks are green.
+  images:
+    runs-on: ubuntu-latest
+    # Build both images, also when one of them fails.
+    strategy:
+      fail-fast: false
+      matrix:
+        app:
+          - backend
+          - frontend
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build the development image
+        run: docker build --tag ${{ matrix.app }}-dev --file ${{ matrix.app }}/Dockerfile.dev ${{ matrix.app }}
