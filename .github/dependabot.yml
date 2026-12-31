@@ -1,0 +1,107 @@
+# Dependabot opens pull requests that keep the dependencies current.
+# Each entry is one place that has dependencies. Each one runs one time a week.
+# The minor and patch updates of an entry come as one pull request. A major
+# update comes as its own pull request, because it can break the app.
+# Dependabot ignores a version until it is 7 days old. A bad release usually
+# shows in that time. A security update does not wait.
+# A person merges each pull request. Nothing merges by itself.
+version: 2
+
+updates:
+  # The Python packages of the backend: pyproject.toml and uv.lock.
+  - package-ecosystem: uv
+    directory: /backend
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: build
+      include: scope
+    groups:
+      backend:
+        patterns:
+          - "*"
+        update-types:
+          - minor
+          - patch
+
+  # The Node packages of the frontend: package.json and pnpm-lock.yaml.
+  # Dependabot uses the npm name for pnpm.
+  - package-ecosystem: npm
+    directory: /frontend
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: build
+      include: scope
+    groups:
+      frontend:
+        patterns:
+          - "*"
+        update-types:
+          - minor
+          - patch
+
+  # The actions in .github/workflows.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: ci
+      include: scope
+    groups:
+      actions:
+        patterns:
+          - "*"
+        update-types:
+          - minor
+          - patch
+
+  # The base images in backend/Dockerfile.dev and frontend/Dockerfile.dev.
+  - package-ecosystem: docker
+    directories:
+      - /backend
+      - /frontend
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: build
+      include: scope
+    groups:
+      docker:
+        patterns:
+          - "*"
+        update-types:
+          - minor
+          - patch
+
+  # The images in compose.yaml.
+  - package-ecosystem: docker-compose
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: build
+      include: scope
+    groups:
+      compose:
+        patterns:
+          - "*"
+        update-types:
+          - minor
+          - patch
