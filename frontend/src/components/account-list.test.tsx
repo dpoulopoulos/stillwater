@@ -1,6 +1,6 @@
 import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { expect, test } from 'vitest'
+import { expect, test, vi } from 'vitest'
 
 import type { AccountPublic } from '@/api'
 import { AccountList } from '@/components/account-list'
@@ -166,6 +166,16 @@ test('the list shows a new account after a save, with no reload of the page', as
   expect(backend.mock.calls.map(([request]) => request.method)).toEqual(['GET', 'POST', 'GET'])
 })
 
+test('an owner sees the action that deletes an account', async () => {
+  stubRoutes({ 'GET /api/v1/accounts': { body: [everyday] } })
+  renderWithQueryClient(<AccountList />)
+  await screen.findByRole('list', { name: 'Accounts' })
+
+  await userEvent.click(screen.getByRole('button', { name: 'Delete Everyday' }))
+
+  expect(screen.getByRole('alertdialog', { name: 'Delete Everyday?' })).toBeInTheDocument()
+})
+
 test('an owner sees the action that changes an account', async () => {
   stubRoutes({ 'GET /api/v1/accounts': { body: [everyday] } })
   renderWithQueryClient(<AccountList />)
@@ -178,7 +188,7 @@ test('an owner sees the action that changes an account', async () => {
 })
 
 test.each(['writer', 'reader'] as const)(
-  'a %s does not see the action that changes an account',
+  'a %s does not see the actions that change and delete an account',
   async (role) => {
     stubRoutes({ 'GET /api/v1/accounts': { body: [everyday, { ...card, role }] } })
 
@@ -187,7 +197,9 @@ test.each(['writer', 'reader'] as const)(
     await screen.findByRole('list', { name: 'Accounts' })
     // The person owns the first account, and not the second.
     expect(screen.getByRole('button', { name: 'Edit Everyday' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Delete Everyday' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Edit Travel card' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Delete Travel card' })).not.toBeInTheDocument()
   },
 )
 
@@ -216,4 +228,62 @@ test('the list shows the new name after a change, with no reload of the page', a
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   // The list asked the backend again after the change.
   expect(backend.mock.calls.map(([request]) => request.method)).toEqual(['GET', 'PATCH', 'GET'])
+})
+
+test('the list does not show an account after a delete, with no reload of the page', async () => {
+  // The backend keeps the accounts, as the real one does.
+  let saved = [everyday, { ...card, role: 'owner' as const }]
+  const backend = stubRoutes({
+    'GET /api/v1/accounts': () => ({ body: saved }),
+    [`DELETE /api/v1/accounts/${everyday.id}`]: () => {
+      saved = saved.filter((account) => account.id !== everyday.id)
+      return { status: 204 }
+    },
+  })
+  renderWithQueryClient(<AccountList />)
+  await screen.findByRole('list', { name: 'Accounts' })
+
+  await userEvent.click(screen.getByRole('button', { name: 'Delete Everyday' }))
+  // Nothing goes before the person confirms.
+  expect(backend).toHaveBeenCalledTimes(1)
+  await userEvent.click(screen.getByRole('button', { name: 'Delete account' }))
+
+  const list = screen.getByRole('list', { name: 'Accounts' })
+  await vi.waitFor(() => expect(within(list).queryByText('Everyday')).not.toBeInTheDocument())
+  expect(within(list).getByText('Travel card')).toBeInTheDocument()
+  expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+  // The list asked the backend again after the delete.
+  expect(backend.mock.calls.map(([request]) => request.method)).toEqual(['GET', 'DELETE', 'GET'])
+})
+
+test('the list shows the text for no accounts after a delete of the last one', async () => {
+  let saved = [everyday]
+  stubRoutes({
+    'GET /api/v1/accounts': () => ({ body: saved }),
+    [`DELETE /api/v1/accounts/${everyday.id}`]: () => {
+      saved = []
+      return { status: 204 }
+    },
+  })
+  renderWithQueryClient(<AccountList />)
+  await screen.findByRole('list', { name: 'Accounts' })
+
+  await userEvent.click(screen.getByRole('button', { name: 'Delete Everyday' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Delete account' }))
+
+  expect(await screen.findByText('You have no accounts.')).toBeInTheDocument()
+  expect(screen.queryByRole('list')).not.toBeInTheDocument()
+})
+
+test('the list keeps an account when the person does not confirm the delete', async () => {
+  const backend = stubRoutes({ 'GET /api/v1/accounts': { body: [everyday] } })
+  renderWithQueryClient(<AccountList />)
+  await screen.findByRole('list', { name: 'Accounts' })
+
+  await userEvent.click(screen.getByRole('button', { name: 'Delete Everyday' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+
+  expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+  expect(within(screen.getByRole('list', { name: 'Accounts' })).getByText('Everyday')).toBeVisible()
+  expect(backend).toHaveBeenCalledTimes(1)
 })
