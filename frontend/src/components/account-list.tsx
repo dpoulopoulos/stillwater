@@ -7,12 +7,14 @@ import {
   Pencil,
   PiggyBank,
   Plus,
+  Trash2,
 } from 'lucide-react'
 import { useState } from 'react'
 
 import type { AccountPublic, AccountType } from '@/api'
 import { accountsListAllOptions } from '@/api/@tanstack/react-query.gen'
 import { AddAccountDialog } from '@/components/add-account-dialog'
+import { DeleteAccountDialog } from '@/components/delete-account-dialog'
 import { EditAccountDialog } from '@/components/edit-account-dialog'
 import { Button } from '@/components/ui/button'
 import { ACCOUNT_ROLE_NAMES, ACCOUNT_TYPE_NAMES } from '@/lib/account-names'
@@ -26,10 +28,22 @@ const TYPE_ICONS: Record<AccountType, LucideIcon> = {
   credit_card: CreditCard,
 }
 
-/** One account in the list. `onEdit` opens the form that changes it. */
-function AccountItem({ account, onEdit }: { account: AccountPublic; onEdit: () => void }) {
+/**
+ * One account in the list. `onEdit` opens the form that changes it, and `onDelete` opens
+ * the question that deletes it.
+ */
+function AccountItem({
+  account,
+  onEdit,
+  onDelete,
+}: {
+  account: AccountPublic
+  onEdit: () => void
+  onDelete: () => void
+}) {
   const Icon = TYPE_ICONS[account.type]
-  // The backend lets only an owner change an account. So the other roles see no action.
+  // The backend lets only an owner change or delete an account. So the other roles see
+  // no action.
   const isOwner = account.role === 'owner'
   return (
     <li className="flex items-center gap-4 p-4">
@@ -62,6 +76,15 @@ function AccountItem({ account, onEdit }: { account: AccountPublic; onEdit: () =
           >
             <Pencil aria-hidden="true" />
           </Button>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label={`Delete ${account.name}`}
+            title="Delete"
+            onClick={onDelete}
+          >
+            <Trash2 aria-hidden="true" />
+          </Button>
         </div>
       )}
     </li>
@@ -80,6 +103,8 @@ export function AccountList() {
   const [adding, setAdding] = useState(false)
   // The account that the open form changes. No form is open when this is null.
   const [editing, setEditing] = useState<AccountPublic | null>(null)
+  // The account that the open question deletes.
+  const [deleting, setDeleting] = useState<AccountPublic | null>(null)
 
   const addButton = (
     <Button onClick={() => setAdding(true)}>
@@ -123,7 +148,12 @@ export function AccountList() {
       ) : (
         <ul aria-labelledby="accounts-title" className="divide-y rounded-xl border bg-card">
           {accounts.map((account) => (
-            <AccountItem key={account.id} account={account} onEdit={() => setEditing(account)} />
+            <AccountItem
+              key={account.id}
+              account={account}
+              onEdit={() => setEditing(account)}
+              onDelete={() => setDeleting(account)}
+            />
           ))}
         </ul>
       )}
@@ -134,6 +164,15 @@ export function AccountList() {
           open
           onOpenChange={(open) => {
             if (!open) setEditing(null)
+          }}
+        />
+      )}
+      {deleting && (
+        <DeleteAccountDialog
+          account={deleting}
+          open
+          onOpenChange={(open) => {
+            if (!open) setDeleting(null)
           }}
         />
       )}
