@@ -1,11 +1,15 @@
+import logging
 from collections.abc import Callable
+from email.message import EmailMessage
 
 import httpx2
+import pytest
 from fastapi.testclient import TestClient
 from sqlmodel import Session, select
 
 from app.exceptions import EmailNotVerifiedError
 from app.models.user import User
+from app.welcome import WELCOME_SUBJECT
 from tests import fake_google
 from tests.fake_google import FakeGoogle
 
@@ -118,3 +122,71 @@ def test_me_answers_401_when_nobody_is_signed_in(browser: TestClient) -> None:
     response = browser.get("/api/v1/me")
 
     assert response.status_code == 401
+
+
+def test_the_first_request_of_a_new_user_sends_one_welcome_email(
+    browser: TestClient, sign_in: Callable[[], httpx2.Response], outbox: list[EmailMessage]
+) -> None:
+    sign_in()
+
+    browser.get("/api/v1/me")
+
+    [message] = outbox
+    assert message["To"] == "ada@example.com"
+    assert message["Subject"] == WELCOME_SUBJECT
+
+
+def test_a_known_user_gets_no_second_welcome_email(
+    browser: TestClient, sign_in: Callable[[], httpx2.Response], outbox: list[EmailMessage]
+) -> None:
+    sign_in()
+    browser.get("/api/v1/me")
+
+    # The same sign-in, and then a new one.
+    browser.get("/api/v1/me")
+    browser.post("/api/auth/google/logout")
+    sign_in()
+    browser.get("/api/v1/me")
+
+    assert len(outbox) == 1
+
+
+def test_a_sign_in_with_no_verified_email_gets_no_welcome_email(
+    browser: TestClient, google: FakeGoogle, sign_in: Callable[[], httpx2.Response], outbox: list[EmailMessage]
+) -> None:
+    google.person["email_verified"] = False
+    sign_in()
+
+    browser.get("/api/v1/me")
+
+    assert outbox == []
+
+
+@pytest.mark.usefixtures("no_mail_server")
+def test_a_failed_welcome_email_does_not_break_the_request(
+    browser: TestClient, sign_in: Callable[[], httpx2.Response], session: Session, caplog: pytest.LogCaptureFixture
+) -> None:
+    sign_in()
+
+    response = browser.get("/api/v1/me")
+
+    assert response.status_code == 200
+    (user,) = users_in(session)
+    assert response.json() == {"id": str(user.id), "email": "ada@example.com", "name": "Ada Lovelace"}
+    # The error is in the log, with the ID of the user who got no email.
+    [record] = [record for record in caplog.records if record.name == "app.welcome"]
+    assert record.levelno == logging.ERROR
+    assert str(user.id) in record.getMessage()
+
+
+@pytest.mark.usefixtures("no_mail_server")
+def test_a_user_with_a_failed_welcome_email_can_use_the_app(
+    browser: TestClient, sign_in: Callable[[], httpx2.Response]
+) -> None:
+    sign_in()
+    first = browser.get("/api/v1/me")
+
+    second = browser.get("/api/v1/me")
+
+    assert second.status_code == 200
+    assert second.json() == first.json()
