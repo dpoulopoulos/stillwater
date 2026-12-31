@@ -1,10 +1,13 @@
 import os
 from collections.abc import Callable, Iterator
+from pathlib import Path
 from typing import Annotated
 from urllib.parse import urlsplit
 
 import httpx2
 import pytest
+from alembic import command
+from alembic.config import Config
 from fastapi import Depends
 from fastapi.testclient import TestClient
 from fastgate import Provider, User, current_user
@@ -28,6 +31,23 @@ from app.main import app, create_app
 from app.settings import get_database_settings, get_settings
 from tests.fake_google import FakeGoogle
 from tests.silent_proxy import SilentProxy
+
+BACKEND_FOLDER = Path(__file__).parent.parent
+
+
+@pytest.fixture(scope="session")
+def alembic_config() -> Config:
+    """Give the settings of Alembic.
+
+    They come from pyproject.toml only. With alembic.ini, Alembic also changes the logging of the tests.
+    """
+    return Config(toml_file=BACKEND_FOLDER / "pyproject.toml")
+
+
+@pytest.fixture(scope="session", autouse=True)
+def migrated_database(alembic_config: Config) -> None:
+    """Apply the migrations one time, before the first test, so the database has each table of the app."""
+    command.upgrade(alembic_config, "head")
 
 
 @pytest.fixture(autouse=True)
