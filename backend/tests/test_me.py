@@ -105,6 +105,15 @@ def test_me_answers_403_when_the_email_is_not_verified(
     assert users_in(session) == []
 
 
+def test_me_answers_401_after_the_sign_out(browser: TestClient, sign_in: Callable[[], httpx2.Response]) -> None:
+    sign_in()
+    assert browser.get("/api/v1/me").status_code == 200
+
+    browser.post("/api/auth/google/logout")
+
+    assert browser.get("/api/v1/me").status_code == 401
+
+
 def test_me_answers_401_when_nobody_is_signed_in(browser: TestClient) -> None:
     response = browser.get("/api/v1/me")
 
