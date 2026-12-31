@@ -36,6 +36,8 @@ from app import database, email_templates, mail
 from app.auth import GOOGLE_ISSUER, google_config
 from app.exceptions import ConflictError, NotFoundError, ValidationError
 from app.main import app, create_app
+from app.models.account import Account, AccountType
+from app.models.user import User as StoredUser
 from app.repositories.user import UserRepository
 from app.services.user import UserService
 from app.settings import get_database_settings, get_settings
@@ -128,6 +130,36 @@ def late_user_service(session: Session, background_tasks: BackgroundTasks) -> Us
 def ada(google_issuer: str) -> User:
     """Give a test a person who signed in with Google, with a verified email."""
     return User(id="1234", issuer=google_issuer, email="ada@example.com", name="Ada Lovelace", email_verified=True)
+
+
+@pytest.fixture
+def stored_ada(session: Session, google_issuer: str) -> StoredUser:
+    """Give a test a user who is in the database. The `session` fixture removes the row after the test."""
+    user = StoredUser(issuer=google_issuer, subject="1234", email="ada@example.com", name="Ada Lovelace")
+    session.add(user)
+    session.flush()
+    return user
+
+
+@pytest.fixture
+def stored_grace(session: Session, google_issuer: str) -> StoredUser:
+    """Give a test a second user who is in the database. The `session` fixture removes the row after the test."""
+    user = StoredUser(issuer=google_issuer, subject="5678", email="grace@example.com", name="Grace Hopper")
+    session.add(user)
+    session.flush()
+    return user
+
+
+@pytest.fixture
+def account(session: Session) -> Account:
+    """Give a test an account that is in the database, with no members.
+
+    The `session` fixture removes the row after the test.
+    """
+    everyday = Account(name="Everyday", type=AccountType.CURRENT, currency="EUR")
+    session.add(everyday)
+    session.flush()
+    return everyday
 
 
 @pytest.fixture
