@@ -1,0 +1,175 @@
+import { screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { expect, test, vi } from 'vitest'
+
+import type { AccountMemberPublic, AccountPublic, UserPublic } from '@/api'
+import { ShareAccountDialog } from '@/components/share-account-dialog'
+import { stubRoutes } from '@/test/backend'
+import { renderWithQueryClient } from '@/test/render'
+
+const everyday: AccountPublic = {
+  id: '0b9d4c1e-2f3a-4b5c-8d6e-7f8a9b0c1d2e',
+  name: 'Everyday',
+  type: 'current',
+  currency: 'EUR',
+  created_at: '2026-12-31T10:00:00Z',
+  role: 'owner',
+}
+
+/** The person who is signed in. */
+const ada: UserPublic = {
+  id: '6f1c2a34-5b6d-4e7f-8a9b-0c1d2e3f4a5b',
+  email: 'ada@example.com',
+  name: 'Ada Lovelace',
+}
+
+const adaMember: AccountMemberPublic = {
+  user_id: ada.id,
+  email: ada.email,
+  name: ada.name,
+  role: 'owner',
+}
+
+/** A second member. Google sent no name for this person. */
+const grace: AccountMemberPublic = {
+  user_id: '7a2d3b45-6c7e-4f8a-9b0c-1d2e3f4a5b6c',
+  email: 'grace@example.com',
+  name: null,
+  role: 'reader',
+}
+
+/** A third member, who owns the account when the signed-in person does not. */
+const hedy: AccountMemberPublic = {
+  user_id: '8b3e4c56-7d8f-4a9b-8c1d-2e3f4a5b6c7d',
+  email: 'hedy@example.com',
+  name: 'Hedy Lamarr',
+  role: 'owner',
+}
+
+const MEMBERS_PATH = `/api/v1/accounts/${everyday.id}/members`
+
+/** Render the open dialog. Return the function that the dialog calls to open and to close. */
+function renderDialog(account: AccountPublic = everyday) {
+  const onOpenChange = vi.fn<(open: boolean) => void>()
+  renderWithQueryClient(
+    <ShareAccountDialog account={account} user={ada} open onOpenChange={onOpenChange} />,
+  )
+  return onOpenChange
+}
+
+/** Find the row of one member in the list, by the name or the email of the member. */
+async function findMember(label: string) {
+  const list = await screen.findByRole('list', { name: 'Members' })
+  const row = within(list)
+    .getAllByRole('listitem')
+    .find((item) => within(item).queryByText(label) !== null)
+  if (row === undefined) throw new Error(`The list has no member with the text ${label}.`)
+  return row
+}
+
+test('the dialog shows nothing and sends no request when it is closed', () => {
+  const backend = stubRoutes({ [`GET ${MEMBERS_PATH}`]: { body: [adaMember] } })
+
+  renderWithQueryClient(
+    <ShareAccountDialog account={everyday} user={ada} open={false} onOpenChange={() => {}} />,
+  )
+
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  expect(backend).not.toHaveBeenCalled()
+})
+
+test('the dialog names the account', () => {
+  stubRoutes({ [`GET ${MEMBERS_PATH}`]: { body: [adaMember] } })
+
+  renderDialog()
+
+  expect(screen.getByRole('dialog', { name: 'Share Everyday' })).toBeInTheDocument()
+})
+
+test('the dialog asks the backend for the members of the account', async () => {
+  const backend = stubRoutes({ [`GET ${MEMBERS_PATH}`]: { body: [adaMember] } })
+
+  renderDialog()
+
+  await screen.findByRole('list', { name: 'Members' })
+  expect(backend).toHaveBeenCalledTimes(1)
+  const request = backend.mock.calls[0][0]
+  expect(request.method).toBe('GET')
+  expect(new URL(request.url).pathname).toBe(MEMBERS_PATH)
+})
+
+test('the dialog shows the name and the role of each member', async () => {
+  stubRoutes({ [`GET ${MEMBERS_PATH}`]: { body: [{ ...adaMember, role: 'reader' }, grace, hedy] } })
+
+  renderDialog({ ...everyday, role: 'reader' })
+
+  const row = await findMember('Hedy Lamarr')
+  expect(within(row).getByText('Owner')).toBeInTheDocument()
+  // The email tells two people with the same name apart.
+  expect(within(row).getByText('hedy@example.com')).toBeInTheDocument()
+})
+
+test('the dialog shows the email of a member who has no name', async () => {
+  stubRoutes({ [`GET ${MEMBERS_PATH}`]: { body: [{ ...adaMember, role: 'reader' }, grace, hedy] } })
+
+  renderDialog({ ...everyday, role: 'reader' })
+
+  const row = await findMember('grace@example.com')
+  expect(within(row).getByText('Reader')).toBeInTheDocument()
+})
+
+test('the dialog marks the row of the person who looks', async () => {
+  stubRoutes({ [`GET ${MEMBERS_PATH}`]: { body: [adaMember, grace] } })
+
+  renderDialog()
+
+  expect(within(await findMember('Ada Lovelace')).getByText('(you)')).toBeInTheDocument()
+  expect(within(await findMember('grace@example.com')).queryByText('(you)')).toBeNull()
+})
+
+test('the dialog shows a loading state while the request runs', async () => {
+  stubRoutes({ [`GET ${MEMBERS_PATH}`]: { body: [adaMember] } })
+
+  renderDialog()
+
+  expect(screen.getByRole('status')).toHaveTextContent('Loading the members')
+  // The loading state goes away when the answer comes.
+  await screen.findByRole('list', { name: 'Members' })
+  expect(screen.queryByRole('status')).not.toBeInTheDocument()
+})
+
+test('the dialog shows an error message when the backend fails', async () => {
+  stubRoutes({
+    [`GET ${MEMBERS_PATH}`]: { body: { detail: 'Internal Server Error' }, status: 500 },
+  })
+
+  renderDialog()
+
+  expect(await screen.findByRole('alert')).toHaveTextContent('The server does not answer.')
+  expect(screen.queryByRole('list')).not.toBeInTheDocument()
+})
+
+test('the dialog loads the members again when the person asks for it after a failure', async () => {
+  let works = false
+  stubRoutes({
+    [`GET ${MEMBERS_PATH}`]: () =>
+      works ? { body: [adaMember] } : { body: { detail: 'Internal Server Error' }, status: 500 },
+  })
+  renderDialog()
+  await screen.findByRole('alert')
+
+  works = true
+  await userEvent.click(screen.getByRole('button', { name: 'Try again' }))
+
+  expect(await findMember('Ada Lovelace')).toBeInTheDocument()
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+})
+
+test.each(['owner', 'writer', 'reader'] as const)('a %s sees the members', async (role) => {
+  stubRoutes({ [`GET ${MEMBERS_PATH}`]: { body: [{ ...adaMember, role }, grace] } })
+
+  renderDialog({ ...everyday, role })
+
+  const list = await screen.findByRole('list', { name: 'Members' })
+  expect(within(list).getAllByRole('listitem')).toHaveLength(2)
+})
