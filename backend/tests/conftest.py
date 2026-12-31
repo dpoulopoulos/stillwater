@@ -36,7 +36,7 @@ from app import database, email_templates, mail
 from app.auth import GOOGLE_ISSUER, google_config
 from app.exceptions import ConflictError, NotFoundError, ValidationError
 from app.main import app, create_app
-from app.models.account import Account, AccountType
+from app.models.account import Account, AccountMember, AccountRole, AccountType
 from app.models.user import User as StoredUser
 from app.repositories.user import UserRepository
 from app.services.user import UserService
@@ -148,6 +148,38 @@ def stored_grace(session: Session, google_issuer: str) -> StoredUser:
     session.add(user)
     session.flush()
     return user
+
+
+@pytest.fixture
+def add_account(session: Session) -> Callable[[str], Account]:
+    """Give a test a function that puts an account with the given name in the database, with no members.
+
+    The `session` fixture removes the rows after the test.
+    """
+
+    def do_add_account(name: str) -> Account:
+        new_account = Account(name=name, type=AccountType.CURRENT, currency="EUR")
+        session.add(new_account)
+        session.flush()
+        return new_account
+
+    return do_add_account
+
+
+@pytest.fixture
+def add_member(session: Session) -> Callable[[Account, StoredUser, AccountRole], AccountMember]:
+    """Give a test a function that makes a user a member of an account, with the given role.
+
+    The `session` fixture removes the rows after the test.
+    """
+
+    def do_add_member(of_account: Account, user: StoredUser, role: AccountRole) -> AccountMember:
+        member = AccountMember(account_id=of_account.id, user_id=user.id, role=role)
+        session.add(member)
+        session.flush()
+        return member
+
+    return do_add_member
 
 
 @pytest.fixture
