@@ -3,8 +3,10 @@ from fastapi import BackgroundTasks
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session
 
+from app.default_categories import default_categories
 from app.exceptions import EmailInUseError, EmailNotVerifiedError
 from app.models.user import User
+from app.repositories.category import CategoryRepository
 from app.repositories.user import UserRepository
 from app.welcome import send_welcome_email
 
@@ -12,9 +14,16 @@ from app.welcome import send_welcome_email
 class UserService:
     """The rules for the users. The service commits, and the repository does not."""
 
-    def __init__(self, session: Session, user_repository: UserRepository, background_tasks: BackgroundTasks) -> None:
+    def __init__(
+        self,
+        session: Session,
+        user_repository: UserRepository,
+        category_repository: CategoryRepository,
+        background_tasks: BackgroundTasks,
+    ) -> None:
         self.session = session
         self.user_repository = user_repository
+        self.category_repository = category_repository
         # FastAPI runs these tasks after the answer of the request goes out.
         self.background_tasks = background_tasks
 
@@ -23,7 +32,7 @@ class UserService:
 
         The email and the name of the row follow the values of the provider.
 
-        A person gets one welcome email, when this makes their row.
+        A person gets the default set of categories and one welcome email, when this makes their row.
 
         Raises:
             EmailNotVerifiedError: If the provider gave no email, or did not say that the email is verified.
@@ -60,13 +69,17 @@ class UserService:
             raise EmailInUseError() from None
 
     def _create(self, issuer: str, subject: str, email: str, name: str | None) -> User:
-        """Make the row, and send the welcome email. If a parallel request made the row first, give that row.
+        """Make the row, give the default set of categories, and send the welcome email.
+
+        If a parallel request made the row first, give that row.
 
         Raises:
             EmailInUseError: If a different user has the email.
         """
         try:
             user = self.user_repository.save(User(issuer=issuer, subject=subject, email=email, name=name))
+            # The same transaction as the row of the user. So no person has a row and no categories.
+            self.category_repository.save_all(default_categories(user.id))
             self.session.commit()
         except IntegrityError:
             # The database permits one row for each person, so the other request won. Its row is the user.
@@ -77,7 +90,7 @@ class UserService:
                 if self.user_repository.get_by_email(email) is not None:
                     raise EmailInUseError() from None
                 raise
-            # The other request sends the welcome email.
+            # The other request gives the categories and sends the welcome email.
             return existing
         # The email goes out after the answer, so the request does not wait for the mail server.
         # The task gets values and not the row, so it does not use the session of the request.

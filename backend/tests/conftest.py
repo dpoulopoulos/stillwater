@@ -42,10 +42,12 @@ from app.models.category import Category, CategoryKind
 from app.models.user import User as StoredUser
 from app.repositories.account import AccountRepository
 from app.repositories.account_member import AccountMemberRepository
+from app.repositories.category import CategoryRepository
 from app.repositories.user import UserRepository
 from app.services.account import AccountService
 from app.services.user import UserService
 from app.settings import get_database_settings, get_settings
+from tests.failing_category_repository import FailingCategoryRepository
 from tests.fake_google import FakeGoogle
 from tests.fake_smtp import FakeSmtp
 from tests.late_account_member_repository import LateAccountMemberRepository
@@ -125,7 +127,7 @@ def background_tasks() -> BackgroundTasks:
 @pytest.fixture
 def user_service(session: Session, background_tasks: BackgroundTasks) -> UserService:
     """Give a test a user service. The `session` fixture removes its rows after the test."""
-    return UserService(session, UserRepository(session), background_tasks)
+    return UserService(session, UserRepository(session), CategoryRepository(session), background_tasks)
 
 
 @pytest.fixture
@@ -134,7 +136,16 @@ def late_user_service(session: Session, background_tasks: BackgroundTasks) -> Us
 
     It acts as the second of two parallel first requests does.
     """
-    return UserService(session, LateUserRepository(session), background_tasks)
+    return UserService(session, LateUserRepository(session), CategoryRepository(session), background_tasks)
+
+
+@pytest.fixture
+def user_service_without_categories(session: Session, background_tasks: BackgroundTasks) -> UserService:
+    """Give a test a user service that cannot write categories.
+
+    It acts as a first request does when the write of the default set fails.
+    """
+    return UserService(session, UserRepository(session), FailingCategoryRepository(session), background_tasks)
 
 
 @pytest.fixture

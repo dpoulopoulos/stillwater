@@ -7,7 +7,9 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlmodel import Session, select
 
+from app.default_categories import default_categories
 from app.exceptions import EmailInUseError, EmailNotVerifiedError
+from app.models.category import Category
 from app.models.user import User
 from app.welcome import WELCOME_SUBJECT
 from tests import fake_google
@@ -32,6 +34,20 @@ def test_me_returns_the_saved_user(
     (user,) = users_in(session)
     # Only these three fields. The other values of the row are not for the client.
     assert response.json() == {"id": str(user.id), "email": "ada@example.com", "name": "Ada Lovelace"}
+
+
+def test_the_first_request_of_a_person_gives_the_default_set_of_categories(
+    browser: TestClient, sign_in: Callable[[], httpx2.Response], session: Session
+) -> None:
+    sign_in()
+
+    browser.get("/api/v1/me")
+    browser.get("/api/v1/me")
+
+    (user,) = users_in(session)
+    # One set, also after a second request.
+    categories = session.exec(select(Category).where(Category.user_id == user.id)).all()
+    assert len(categories) == len(default_categories(user.id))
 
 
 def test_the_sign_in_alone_makes_no_row(
