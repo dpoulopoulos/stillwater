@@ -120,3 +120,29 @@ def test_update_refuses_a_field_that_the_table_does_not_have(session: Session, g
     # The correct value in the same call does not change the user.
     session.expire_all()
     assert user.name == "Ada"
+
+
+def test_save_all_writes_each_row_and_does_not_commit(
+    session: Session, google_issuer: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def no_commit() -> None:
+        raise AssertionError("A repository must not commit.")
+
+    monkeypatch.setattr(session, "commit", no_commit)
+    repository = BaseRepository(session, User)
+    ada = User(issuer=google_issuer, subject="1234", email="ada@example.com")
+    grace = User(issuer=google_issuer, subject="5678", email="grace@example.com")
+
+    saved = repository.save_all([ada, grace])
+
+    assert saved == [ada, grace]
+    # The rows are in the transaction of the session, so the session reads them from the database.
+    session.expire_all()
+    assert (repository.get_by_id(ada.id), repository.get_by_id(grace.id)) == (ada, grace)
+    # A second connection sees only the data that a commit made final.
+    with Session(get_engine()) as other_session:
+        assert other_session.get(User, ada.id) is None
+
+
+def test_save_all_accepts_an_empty_list(session: Session) -> None:
+    assert BaseRepository(session, User).save_all([]) == []
