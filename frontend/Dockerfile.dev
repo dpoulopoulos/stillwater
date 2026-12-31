@@ -8,7 +8,8 @@ RUN corepack enable
 WORKDIR /app
 
 # Install the dependencies first. Docker builds this layer again only when they change.
-COPY package.json pnpm-lock.yaml ./
+# pnpm reads its settings from pnpm-workspace.yaml.
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 RUN pnpm install --frozen-lockfile
 
 COPY . .
