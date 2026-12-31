@@ -1,6 +1,7 @@
 import pytest
 
 from app.exceptions import (
+    AccountActionForbiddenError,
     AccountNotFoundError,
     ConflictError,
     ForbiddenError,
@@ -25,3 +26,7 @@ def test_service_error_is_the_parent_of_each_error(error_class: type[ServiceErro
 
 def test_an_account_that_is_not_found_is_a_thing_that_is_not_there() -> None:
     assert issubclass(AccountNotFoundError, NotFoundError)
+
+
+def test_an_account_action_that_the_role_does_not_permit_is_an_action_with_no_right() -> None:
+    assert issubclass(AccountActionForbiddenError, ForbiddenError)

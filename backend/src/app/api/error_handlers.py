@@ -6,6 +6,7 @@ from fastapi.responses import JSONResponse
 from starlette.types import ExceptionHandler
 
 from app.exceptions import (
+    AccountActionForbiddenError,
     AccountNotFoundError,
     ConflictError,
     EmailNotVerifiedError,
@@ -51,6 +52,7 @@ def account_exception_mappings() -> dict[type[ServiceError], int]:
     """Give the status of each error of the accounts."""
     return {
         AccountNotFoundError: status.HTTP_404_NOT_FOUND,
+        AccountActionForbiddenError: status.HTTP_403_FORBIDDEN,
     }
 
 
