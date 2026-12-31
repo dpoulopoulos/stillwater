@@ -20,3 +20,7 @@ class ValidationError(ServiceError):
 
 class ConflictError(ServiceError):
     """Tell that a thing is already there."""
+
+
+class ForbiddenError(ServiceError):
+    """Tell that the person has no right to do the action. The app knows who the person is."""

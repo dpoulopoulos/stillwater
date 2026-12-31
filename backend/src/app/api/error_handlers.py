@@ -9,6 +9,7 @@ from app.exceptions import (
     AccountNotFoundError,
     ConflictError,
     EmailNotVerifiedError,
+    ForbiddenError,
     NotFoundError,
     ServiceError,
     ValidationError,
@@ -34,6 +35,7 @@ def base_exception_mappings() -> dict[type[ServiceError], int]:
         NotFoundError: status.HTTP_404_NOT_FOUND,
         ValidationError: status.HTTP_422_UNPROCESSABLE_CONTENT,
         ConflictError: status.HTTP_409_CONFLICT,
+        ForbiddenError: status.HTTP_403_FORBIDDEN,
     }
 
 
