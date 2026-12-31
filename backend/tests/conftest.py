@@ -11,7 +11,7 @@ from alembic.config import Config
 from fastapi import Depends
 from fastapi.testclient import TestClient
 from fastgate import Provider, User, current_user
-from sqlalchemy import CheckConstraint, Table, UniqueConstraint, make_url
+from sqlalchemy import CheckConstraint, Table, UniqueConstraint, make_url, text
 from sqlmodel import Field, Session, SQLModel
 
 # The app reads its settings when Python imports it, so the values must be there first.
@@ -71,6 +71,13 @@ def session() -> Iterator[Session]:
         with Session(connection, join_transaction_mode="create_savepoint") as test_session:
             yield test_session
         transaction.rollback()
+
+
+@pytest.fixture
+def empty_schema(session: Session) -> str:
+    """Make a schema with no objects, and give its name. The `session` fixture removes it after the test."""
+    session.connection().execute(text("CREATE SCHEMA empty_schema"))
+    return "empty_schema"
 
 
 @pytest.fixture
