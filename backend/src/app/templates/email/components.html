@@ -1,0 +1,17 @@
+{#
+  The parts of the content of an email. Each part has its style here, so each email looks the same.
+
+  Use a part with `call`:
+
+    {% from "components.html" import heading, paragraph %}
+    {% call heading() %}Welcome{% endcall %}
+    {% call paragraph() %}Your account is ready.{% endcall %}
+#}
+
+{% macro heading() -%}
+<h1 style="margin:0 0 16px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:24px;line-height:32px;font-weight:600;letter-spacing:-0.4px;color:#171717;">{{ caller() }}</h1>
+{%- endmacro %}
+
+{% macro paragraph() -%}
+<p style="margin:0 0 12px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:16px;line-height:24px;color:#404040;">{{ caller() }}</p>
+{%- endmacro %}
