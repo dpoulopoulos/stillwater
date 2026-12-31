@@ -2,7 +2,7 @@
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { AccountsCreateData, AccountsCreateErrors, AccountsCreateResponses, AccountsGetData, AccountsGetErrors, AccountsGetResponses, AccountsListAllData, AccountsListAllErrors, AccountsListAllResponses, HealthCheckData, HealthCheckResponses, UsersMeData, UsersMeErrors, UsersMeResponses } from './types.gen';
+import type { AccountsCreateData, AccountsCreateErrors, AccountsCreateResponses, AccountsDeleteData, AccountsDeleteErrors, AccountsDeleteResponses, AccountsGetData, AccountsGetErrors, AccountsGetResponses, AccountsListAllData, AccountsListAllErrors, AccountsListAllResponses, AccountsUpdateData, AccountsUpdateErrors, AccountsUpdateResponses, HealthCheckData, HealthCheckResponses, UsersMeData, UsersMeErrors, UsersMeResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -59,6 +59,16 @@ export const accountsCreate = <ThrowOnError extends boolean = false>(options: Op
 });
 
 /**
+ * Delete
+ *
+ * Remove an account for each of its members. Only an owner can do this.
+ *
+ * The answer is 404 when the account does not exist, and also when the person is not a member of it.
+ * The answer is 403 when the person is a member, but not an owner.
+ */
+export const accountsDelete = <ThrowOnError extends boolean = false>(options: Options<AccountsDeleteData, ThrowOnError>): RequestResult<AccountsDeleteResponses, AccountsDeleteErrors, ThrowOnError> => (options.client ?? client).delete<AccountsDeleteResponses, AccountsDeleteErrors, ThrowOnError>({ url: '/api/v1/accounts/{account_id}', ...options });
+
+/**
  * Get
  *
  * Return one account of the signed-in person.
@@ -66,3 +76,26 @@ export const accountsCreate = <ThrowOnError extends boolean = false>(options: Op
  * The answer is 404 when the account does not exist, and also when the person is not a member of it.
  */
 export const accountsGet = <ThrowOnError extends boolean = false>(options: Options<AccountsGetData, ThrowOnError>): RequestResult<AccountsGetResponses, AccountsGetErrors, ThrowOnError> => (options.client ?? client).get<AccountsGetResponses, AccountsGetErrors, ThrowOnError>({ url: '/api/v1/accounts/{account_id}', ...options });
+
+/**
+ * Update
+ *
+ * Change the name or the type of an account. Only an owner can do this.
+ *
+ * A field that the body does not have stays as it is. The rules for the values are the same as for a
+ * new account, and the answer is 422 for a wrong value.
+ *
+ * The currency cannot change, because the amounts of the account are in its currency. The answer is 422
+ * when the body has `currency`, or a different field that is not `name` or `type`.
+ *
+ * The answer is 404 when the account does not exist, and also when the person is not a member of it.
+ * The answer is 403 when the person is a member, but not an owner.
+ */
+export const accountsUpdate = <ThrowOnError extends boolean = false>(options: Options<AccountsUpdateData, ThrowOnError>): RequestResult<AccountsUpdateResponses, AccountsUpdateErrors, ThrowOnError> => (options.client ?? client).patch<AccountsUpdateResponses, AccountsUpdateErrors, ThrowOnError>({
+    url: '/api/v1/accounts/{account_id}',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});

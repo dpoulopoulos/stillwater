@@ -16,7 +16,15 @@ def test_no_operation_id_has_the_path_or_the_method() -> None:
     }
 
     # The sign-in routes are not in the schema.
-    assert operation_ids == {"health-check", "users-me", "accounts-create", "accounts-list_all", "accounts-get"}
+    assert operation_ids == {
+        "health-check",
+        "users-me",
+        "accounts-create",
+        "accounts-list_all",
+        "accounts-get",
+        "accounts-update",
+        "accounts-delete",
+    }
 
 
 def test_a_route_without_a_tag_gets_no_operation_id() -> None:

@@ -1,9 +1,10 @@
 import uuid
+from typing import Any
 
 from fastapi import APIRouter, status
 
 from app.api.deps import AccountServiceDep, CurrentUser
-from app.models.account import AccountCreate, AccountPublic
+from app.models.account import AccountCreate, AccountPublic, AccountUpdate
 
 # The docs do not learn these answers from the dependency that gives the user, so they are here.
 router = APIRouter(
@@ -14,6 +15,14 @@ router = APIRouter(
         status.HTTP_403_FORBIDDEN: {"description": "The sign-in gave no verified email address."},
     },
 )
+
+# The answers of a route that only an owner can use.
+OWNER_ONLY_RESPONSES: dict[int | str, dict[str, Any]] = {
+    status.HTTP_403_FORBIDDEN: {
+        "description": "The sign-in gave no verified email address, or the person is not an owner of the account."
+    },
+    status.HTTP_404_NOT_FOUND: {"description": "The person has no account with this ID."},
+}
 
 
 @router.post("", status_code=status.HTTP_201_CREATED)
@@ -42,3 +51,31 @@ def get(user: CurrentUser, account_service: AccountServiceDep, account_id: uuid.
     The answer is 404 when the account does not exist, and also when the person is not a member of it.
     """
     return account_service.get(user, account_id)
+
+
+@router.patch("/{account_id}", responses=OWNER_ONLY_RESPONSES)
+def update(
+    user: CurrentUser, account_service: AccountServiceDep, account_id: uuid.UUID, account_update: AccountUpdate
+) -> AccountPublic:
+    """Change the name or the type of an account. Only an owner can do this.
+
+    A field that the body does not have stays as it is. The rules for the values are the same as for a
+    new account, and the answer is 422 for a wrong value.
+
+    The currency cannot change, because the amounts of the account are in its currency. The answer is 422
+    when the body has `currency`, or a different field that is not `name` or `type`.
+
+    The answer is 404 when the account does not exist, and also when the person is not a member of it.
+    The answer is 403 when the person is a member, but not an owner.
+    """
+    return account_service.update(user, account_id, account_update)
+
+
+@router.delete("/{account_id}", status_code=status.HTTP_204_NO_CONTENT, responses=OWNER_ONLY_RESPONSES)
+def delete(user: CurrentUser, account_service: AccountServiceDep, account_id: uuid.UUID) -> None:
+    """Remove an account for each of its members. Only an owner can do this.
+
+    The answer is 404 when the account does not exist, and also when the person is not a member of it.
+    The answer is 403 when the person is a member, but not an owner.
+    """
+    account_service.delete(user, account_id)

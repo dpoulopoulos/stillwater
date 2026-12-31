@@ -188,6 +188,111 @@
             }
           }
         }
+      },
+      "patch": {
+        "tags": [
+          "accounts"
+        ],
+        "summary": "Update",
+        "description": "Change the name or the type of an account. Only an owner can do this.\n\nA field that the body does not have stays as it is. The rules for the values are the same as for a\nnew account, and the answer is 422 for a wrong value.\n\nThe currency cannot change, because the amounts of the account are in its currency. The answer is 422\nwhen the body has `currency`, or a different field that is not `name` or `type`.\n\nThe answer is 404 when the account does not exist, and also when the person is not a member of it.\nThe answer is 403 when the person is a member, but not an owner.",
+        "operationId": "accounts-update",
+        "parameters": [
+          {
+            "name": "account_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Account Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AccountUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountPublic"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Nobody is signed in."
+          },
+          "403": {
+            "description": "The sign-in gave no verified email address, or the person is not an owner of the account."
+          },
+          "404": {
+            "description": "The person has no account with this ID."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "accounts"
+        ],
+        "summary": "Delete",
+        "description": "Remove an account for each of its members. Only an owner can do this.\n\nThe answer is 404 when the account does not exist, and also when the person is not a member of it.\nThe answer is 403 when the person is a member, but not an owner.",
+        "operationId": "accounts-delete",
+        "parameters": [
+          {
+            "name": "account_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Account Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Nobody is signed in."
+          },
+          "403": {
+            "description": "The sign-in gave no verified email address, or the person is not an owner of the account."
+          },
+          "404": {
+            "description": "The person has no account with this ID."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
       }
     }
   },
@@ -275,6 +380,37 @@
           "credit_card"
         ],
         "title": "AccountType"
+      },
+      "AccountUpdate": {
+        "properties": {
+          "name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 100,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "type": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AccountType"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "AccountUpdate",
+        "description": "What a client sends to change an account. A field with no value, or with null, stays as it is.\n\nThe rules for the values are the same as for a new account."
       },
       "HTTPValidationError": {
         "properties": {
