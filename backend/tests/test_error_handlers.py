@@ -2,8 +2,8 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from app.api.error_handlers import add_error_handlers, base_exception_mappings
-from app.exceptions import ConflictError, NotFoundError, ServiceError, ValidationError
+from app.api.error_handlers import add_error_handlers, base_exception_mappings, user_exception_mappings
+from app.exceptions import ConflictError, EmailNotVerifiedError, NotFoundError, ServiceError, ValidationError
 
 
 @pytest.mark.parametrize(
@@ -55,3 +55,19 @@ def test_a_new_error_needs_only_a_new_map_entry(error_app: FastAPI) -> None:
 
     assert response.status_code == 423
     assert response.json() == {"detail": "The note is locked."}
+
+
+def test_user_errors_map_to_their_statuses() -> None:
+    assert user_exception_mappings() == {EmailNotVerifiedError: 403}
+
+
+def test_a_sign_in_with_no_verified_email_gives_403_and_a_clear_message(error_app: FastAPI) -> None:
+    @error_app.get("/email-not-verified", tags=["test"])
+    def email_not_verified() -> None:
+        raise EmailNotVerifiedError()
+
+    response = TestClient(error_app).get("/email-not-verified")
+
+    assert response.status_code == 403
+    assert response.json() == {"detail": EmailNotVerifiedError().message}
+    assert "no verified email address" in response.json()["detail"]
