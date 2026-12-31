@@ -2,7 +2,7 @@
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { AccountsCreateData, AccountsCreateErrors, AccountsCreateResponses, AccountsDeleteData, AccountsDeleteErrors, AccountsDeleteResponses, AccountsGetData, AccountsGetErrors, AccountsGetResponses, AccountsListAllData, AccountsListAllErrors, AccountsListAllResponses, AccountsUpdateData, AccountsUpdateErrors, AccountsUpdateResponses, HealthCheckData, HealthCheckResponses, UsersMeData, UsersMeErrors, UsersMeResponses } from './types.gen';
+import type { AccountsAddMemberData, AccountsAddMemberErrors, AccountsAddMemberResponses, AccountsCreateData, AccountsCreateErrors, AccountsCreateResponses, AccountsDeleteData, AccountsDeleteErrors, AccountsDeleteResponses, AccountsGetData, AccountsGetErrors, AccountsGetResponses, AccountsListAllData, AccountsListAllErrors, AccountsListAllResponses, AccountsListMembersData, AccountsListMembersErrors, AccountsListMembersResponses, AccountsUpdateData, AccountsUpdateErrors, AccountsUpdateResponses, HealthCheckData, HealthCheckResponses, UsersMeData, UsersMeErrors, UsersMeResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -94,6 +94,38 @@ export const accountsGet = <ThrowOnError extends boolean = false>(options: Optio
  */
 export const accountsUpdate = <ThrowOnError extends boolean = false>(options: Options<AccountsUpdateData, ThrowOnError>): RequestResult<AccountsUpdateResponses, AccountsUpdateErrors, ThrowOnError> => (options.client ?? client).patch<AccountsUpdateResponses, AccountsUpdateErrors, ThrowOnError>({
     url: '/api/v1/accounts/{account_id}',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * List Members
+ *
+ * Return the members of an account, in the order of the emails. Each member can read the list.
+ *
+ * The answer is 404 when the account does not exist, and also when the person is not a member of it.
+ */
+export const accountsListMembers = <ThrowOnError extends boolean = false>(options: Options<AccountsListMembersData, ThrowOnError>): RequestResult<AccountsListMembersResponses, AccountsListMembersErrors, ThrowOnError> => (options.client ?? client).get<AccountsListMembersResponses, AccountsListMembersErrors, ThrowOnError>({ url: '/api/v1/accounts/{account_id}/members', ...options });
+
+/**
+ * Add Member
+ *
+ * Give a person access to an account, with a role. Only an owner can do this.
+ *
+ * The email finds the person, and the case of its letters is ignored. The person must already have
+ * signed in to Stillwater. The access starts at once: the person does not accept an invitation.
+ *
+ * The answer is 404 when the account does not exist, and also when the person who asks is not a member
+ * of it. The answer is 403 when the person who asks is a member, but not an owner.
+ *
+ * The answer is 404, with a different message, when nobody with the email has signed in. The answer
+ * is 409 when the person with the email is already a member of the account.
+ */
+export const accountsAddMember = <ThrowOnError extends boolean = false>(options: Options<AccountsAddMemberData, ThrowOnError>): RequestResult<AccountsAddMemberResponses, AccountsAddMemberErrors, ThrowOnError> => (options.client ?? client).post<AccountsAddMemberResponses, AccountsAddMemberErrors, ThrowOnError>({
+    url: '/api/v1/accounts/{account_id}/members',
     ...options,
     headers: {
         'Content-Type': 'application/json',

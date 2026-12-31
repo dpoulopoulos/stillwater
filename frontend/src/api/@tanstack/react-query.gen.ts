@@ -3,8 +3,8 @@
 import { type DefaultError, queryOptions, type UseMutationOptions } from '@tanstack/react-query';
 
 import { client } from '../client.gen';
-import { accountsCreate, accountsDelete, accountsGet, accountsListAll, accountsUpdate, healthCheck, type Options, usersMe } from '../sdk.gen';
-import type { AccountsCreateData, AccountsCreateError, AccountsCreateResponse, AccountsDeleteData, AccountsDeleteError, AccountsDeleteResponse, AccountsGetData, AccountsGetError, AccountsGetResponse, AccountsListAllData, AccountsListAllResponse, AccountsUpdateData, AccountsUpdateError, AccountsUpdateResponse, HealthCheckData, HealthCheckResponse, UsersMeData, UsersMeResponse } from '../types.gen';
+import { accountsAddMember, accountsCreate, accountsDelete, accountsGet, accountsListAll, accountsListMembers, accountsUpdate, healthCheck, type Options, usersMe } from '../sdk.gen';
+import type { AccountsAddMemberData, AccountsAddMemberError, AccountsAddMemberResponse, AccountsCreateData, AccountsCreateError, AccountsCreateResponse, AccountsDeleteData, AccountsDeleteError, AccountsDeleteResponse, AccountsGetData, AccountsGetError, AccountsGetResponse, AccountsListAllData, AccountsListAllResponse, AccountsListMembersData, AccountsListMembersError, AccountsListMembersResponse, AccountsUpdateData, AccountsUpdateError, AccountsUpdateResponse, HealthCheckData, HealthCheckResponse, UsersMeData, UsersMeResponse } from '../types.gen';
 
 export type QueryKey<TOptions extends Options> = [
     Pick<TOptions, 'baseUrl' | 'body' | 'headers' | 'path' | 'query'> & {
@@ -186,6 +186,56 @@ export const accountsUpdateMutation = (options?: Partial<Options<AccountsUpdateD
     const mutationOptions: UseMutationOptions<AccountsUpdateResponse, AccountsUpdateError, Options<AccountsUpdateData>> = {
         mutationFn: async (fnOptions) => {
             const { data } = await accountsUpdate({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+export const accountsListMembersQueryKey = (options: Options<AccountsListMembersData>) => createQueryKey('accountsListMembers', options);
+
+/**
+ * List Members
+ *
+ * Return the members of an account, in the order of the emails. Each member can read the list.
+ *
+ * The answer is 404 when the account does not exist, and also when the person is not a member of it.
+ */
+export const accountsListMembersOptions = (options: Options<AccountsListMembersData>) => queryOptions<AccountsListMembersResponse, AccountsListMembersError, AccountsListMembersResponse, ReturnType<typeof accountsListMembersQueryKey>>({
+    queryFn: async ({ queryKey, signal }) => {
+        const { data } = await accountsListMembers({
+            ...options,
+            ...queryKey[0],
+            signal,
+            throwOnError: true
+        });
+        return data;
+    },
+    queryKey: accountsListMembersQueryKey(options)
+});
+
+/**
+ * Add Member
+ *
+ * Give a person access to an account, with a role. Only an owner can do this.
+ *
+ * The email finds the person, and the case of its letters is ignored. The person must already have
+ * signed in to Stillwater. The access starts at once: the person does not accept an invitation.
+ *
+ * The answer is 404 when the account does not exist, and also when the person who asks is not a member
+ * of it. The answer is 403 when the person who asks is a member, but not an owner.
+ *
+ * The answer is 404, with a different message, when nobody with the email has signed in. The answer
+ * is 409 when the person with the email is already a member of the account.
+ */
+export const accountsAddMemberMutation = (options?: Partial<Options<AccountsAddMemberData>>): UseMutationOptions<AccountsAddMemberResponse, AccountsAddMemberError, Options<AccountsAddMemberData>> => {
+    const mutationOptions: UseMutationOptions<AccountsAddMemberResponse, AccountsAddMemberError, Options<AccountsAddMemberData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await accountsAddMember({
                 ...options,
                 ...fnOptions,
                 throwOnError: true

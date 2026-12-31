@@ -2,9 +2,12 @@ import { type DefaultError, QueryClient } from '@tanstack/react-query'
 import { expect, expectTypeOf, test, vi } from 'vitest'
 
 import {
+  type AccountMemberPublic,
+  accountsAddMember,
   accountsCreate,
   accountsDelete,
   accountsGet,
+  accountsListMembers,
   type AccountPublic,
   accountsUpdate,
   usersMe,
@@ -215,5 +218,69 @@ test('the client gives the refusal when the role does not permit a delete', asyn
   expect(new URL(request.url).pathname).toBe(`/api/v1/accounts/${id}`)
   expect(data).toBeUndefined()
   expect(response?.status).toBe(403)
+  expect(error).toEqual(refusal)
+})
+
+test('the client asks the backend for the members of an account', async () => {
+  const members: AccountMemberPublic[] = [
+    {
+      user_id: '6f1c2a34-5b6d-4e7f-8a9b-0c1d2e3f4a5b',
+      email: 'ada@example.com',
+      name: 'Ada',
+      role: 'owner',
+    },
+    {
+      user_id: '9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d',
+      email: 'grace@example.com',
+      name: null,
+      role: 'reader',
+    },
+  ]
+  const backend = stubBackend(members)
+  const id = '0b9d4c1e-2f3a-4b5c-8d6e-7f8a9b0c1d2e'
+
+  const { data } = await accountsListMembers({ path: { account_id: id } })
+
+  const request = backend.mock.calls[0][0]
+  expect(request.method).toBe('GET')
+  expect(new URL(request.url).pathname).toBe(`/api/v1/accounts/${id}/members`)
+  expect(data).toEqual(members)
+  expectTypeOf(data).toEqualTypeOf<AccountMemberPublic[] | undefined>()
+})
+
+test('the client sends the email and the role of a new member to the backend', async () => {
+  const member: AccountMemberPublic = {
+    user_id: '9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d',
+    email: 'grace@example.com',
+    name: 'Grace',
+    role: 'reader',
+  }
+  const backend = stubBackend(member, 201)
+  const id = '0b9d4c1e-2f3a-4b5c-8d6e-7f8a9b0c1d2e'
+
+  const { data } = await accountsAddMember({
+    path: { account_id: id },
+    body: { email: 'grace@example.com', role: 'reader' },
+  })
+
+  const request = backend.mock.calls[0][0]
+  expect(request.method).toBe('POST')
+  expect(new URL(request.url).pathname).toBe(`/api/v1/accounts/${id}/members`)
+  expect(await request.json()).toEqual({ email: 'grace@example.com', role: 'reader' })
+  expect(data).toEqual(member)
+  expectTypeOf(data).toEqualTypeOf<AccountMemberPublic | undefined>()
+})
+
+test('the client gives the refusal when nobody signed in with the email of a new member', async () => {
+  const refusal = { detail: 'Nobody with this email has signed in to Stillwater.' }
+  stubBackend(refusal, 404)
+
+  const { data, error, response } = await accountsAddMember({
+    path: { account_id: '0b9d4c1e-2f3a-4b5c-8d6e-7f8a9b0c1d2e' },
+    body: { email: 'nobody@example.com', role: 'reader' },
+  })
+
+  expect(data).toBeUndefined()
+  expect(response?.status).toBe(404)
   expect(error).toEqual(refusal)
 })

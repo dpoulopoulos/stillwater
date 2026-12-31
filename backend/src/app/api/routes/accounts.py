@@ -4,7 +4,13 @@ from typing import Any
 from fastapi import APIRouter, status
 
 from app.api.deps import AccountServiceDep, CurrentUser
-from app.models.account import AccountCreate, AccountPublic, AccountUpdate
+from app.models.account import (
+    AccountCreate,
+    AccountMemberCreate,
+    AccountMemberPublic,
+    AccountPublic,
+    AccountUpdate,
+)
 
 # The docs do not learn these answers from the dependency that gives the user, so they are here.
 router = APIRouter(
@@ -80,3 +86,50 @@ def delete(user: CurrentUser, account_service: AccountServiceDep, account_id: uu
     The answer is 403 when the person is a member, but not an owner.
     """
     account_service.delete(user, account_id)
+
+
+@router.get(
+    "/{account_id}/members",
+    responses={status.HTTP_404_NOT_FOUND: {"description": "The person has no account with this ID."}},
+)
+def list_members(
+    user: CurrentUser, account_service: AccountServiceDep, account_id: uuid.UUID
+) -> list[AccountMemberPublic]:
+    """Return the members of an account, in the order of the emails. Each member can read the list.
+
+    The answer is 404 when the account does not exist, and also when the person is not a member of it.
+    """
+    return account_service.list_members(user, account_id)
+
+
+@router.post(
+    "/{account_id}/members",
+    status_code=status.HTTP_201_CREATED,
+    responses=OWNER_ONLY_RESPONSES
+    | {
+        status.HTTP_404_NOT_FOUND: {
+            "description": "The person has no account with this ID, or no user has the email of the body."
+        },
+        status.HTTP_409_CONFLICT: {
+            "description": (
+                "A different user has the email address of the sign-in, "
+                "or the person with the email of the body is already a member of the account."
+            )
+        },
+    },
+)
+def add_member(
+    user: CurrentUser, account_service: AccountServiceDep, account_id: uuid.UUID, member_create: AccountMemberCreate
+) -> AccountMemberPublic:
+    """Give a person access to an account, with a role. Only an owner can do this.
+
+    The email finds the person, and the case of its letters is ignored. The person must already have
+    signed in to Stillwater. The access starts at once: the person does not accept an invitation.
+
+    The answer is 404 when the account does not exist, and also when the person who asks is not a member
+    of it. The answer is 403 when the person who asks is a member, but not an owner.
+
+    The answer is 404, with a different message, when nobody with the email has signed in. The answer
+    is 409 when the person with the email is already a member of the account.
+    """
+    return account_service.add_member(user, account_id, member_create)
