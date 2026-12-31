@@ -124,7 +124,7 @@ stubRoutes({
 })
 ```
 
-A route can also be a function that makes a new answer for each request. A route that is not in the list answers 404.
+A route can also be a function that makes a new answer for each request. An answer with no `body` has no body, as a 204 of the backend. A route that is not in the list answers 404.
 
 ## Components
 
