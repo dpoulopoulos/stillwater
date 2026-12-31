@@ -2,7 +2,7 @@ import pytest
 from pydantic import ValidationError
 
 from app.currencies import CURRENCY_DECIMALS
-from app.models.account import AccountCreate, AccountType
+from app.models.account import AccountCreate, AccountType, AccountUpdate
 
 
 def messages_of(error: ValidationError) -> list[tuple[tuple[int | str, ...], str]]:
@@ -106,3 +106,67 @@ def test_each_field_is_necessary(field: str) -> None:
         AccountCreate.model_validate(values)
 
     assert messages_of(refusal.value) == [((field,), "Field required")]
+
+
+def test_a_change_can_have_a_name_and_a_type() -> None:
+    change = AccountUpdate.model_validate({"name": "Rainy day", "type": "savings"})
+
+    assert (change.name, change.type) == ("Rainy day", AccountType.SAVINGS)
+
+
+@pytest.mark.parametrize(
+    ("values", "name", "account_type"),
+    [
+        ({"name": "Rainy day"}, "Rainy day", None),
+        ({"type": "savings"}, None, AccountType.SAVINGS),
+        ({}, None, None),
+        # A value of null is the same as no value.
+        ({"name": None, "type": None}, None, None),
+    ],
+)
+def test_each_field_of_a_change_is_optional(
+    values: dict[str, str | None], name: str | None, account_type: AccountType | None
+) -> None:
+    change = AccountUpdate.model_validate(values)
+
+    assert (change.name, change.type) == (name, account_type)
+
+
+def test_the_spaces_at_the_two_ends_of_the_new_name_go() -> None:
+    assert AccountUpdate.model_validate({"name": " \t Rainy  day \n "}).name == "Rainy  day"
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "message"),
+    [
+        ("name", "", "String should have at least 1 character"),
+        ("name", "   ", "String should have at least 1 character"),
+        ("name", "a" * 101, "String should have at most 100 characters"),
+        ("type", "loan", "Input should be 'cash', 'current', 'savings' or 'credit_card'"),
+    ],
+)
+def test_a_change_has_the_same_rules_as_a_new_account(field: str, value: str, message: str) -> None:
+    with pytest.raises(ValidationError) as refusal:
+        AccountUpdate.model_validate({field: value})
+
+    assert messages_of(refusal.value) == [((field,), message)]
+
+
+def test_a_new_name_of_100_characters_is_accepted() -> None:
+    assert AccountUpdate.model_validate({"name": "a" * 100}).name == "a" * 100
+
+
+@pytest.mark.parametrize("currency", ["USD", "EUR", "", None])
+def test_a_change_of_the_currency_is_refused(currency: str | None) -> None:
+    with pytest.raises(ValidationError) as refusal:
+        AccountUpdate.model_validate({"name": "Rainy day", "currency": currency})
+
+    assert messages_of(refusal.value) == [(("currency",), "Extra inputs are not permitted")]
+
+
+@pytest.mark.parametrize("field", ["id", "role", "created_at", "balance"])
+def test_a_change_of_a_field_that_a_client_cannot_set_is_refused(field: str) -> None:
+    with pytest.raises(ValidationError) as refusal:
+        AccountUpdate.model_validate({field: "a value"})
+
+    assert messages_of(refusal.value) == [((field,), "Extra inputs are not permitted")]
