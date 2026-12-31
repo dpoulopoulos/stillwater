@@ -63,6 +63,15 @@ def fresh_caches() -> Iterator[None]:
 
 
 @pytest.fixture
+def kept_environment() -> Iterator[None]:
+    """Put each environment variable back after the test. Use it for code that sets variables itself."""
+    saved = dict(os.environ)
+    yield
+    os.environ.clear()
+    os.environ.update(saved)
+
+
+@pytest.fixture
 def session() -> Iterator[Session]:
     """Give a test a database session, and undo the changes of the test at the end."""
     with database.get_engine().connect() as connection:
