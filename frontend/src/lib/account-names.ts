@@ -14,3 +14,9 @@ export const ACCOUNT_ROLE_NAMES: Record<AccountRole, string> = {
   writer: 'Writer',
   reader: 'Reader',
 }
+
+/** The types in the order of a form. The most usual one is first. */
+export const ACCOUNT_TYPES: AccountType[] = ['current', 'savings', 'cash', 'credit_card']
+
+/** The backend refuses a longer name. */
+export const ACCOUNT_NAME_MAX_LENGTH = 100
