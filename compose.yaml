@@ -45,6 +45,10 @@ services:
     build:
       context: frontend
       dockerfile: Dockerfile.dev
+    environment:
+      # The Vite server sends each request for /api to this address. In the container,
+      # localhost is the frontend container, so use the name of the backend service.
+      BACKEND_URL: http://backend:8000
     ports:
       - "127.0.0.1:5173:5173"
     volumes:
