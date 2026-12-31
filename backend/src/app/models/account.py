@@ -135,6 +135,15 @@ class AccountMemberCreate(BaseModel):
     role: AccountRole
 
 
+class AccountMemberUpdate(BaseModel):
+    """What an owner sends to change a member of an account. Only the role can change."""
+
+    # A field that is not in this list is refused, and not ignored, as for a change of an account.
+    model_config = ConfigDict(extra="forbid")
+
+    role: AccountRole
+
+
 class AccountMemberPublic(BaseModel):
     """What a member of an account learns about a member of the same account."""
 

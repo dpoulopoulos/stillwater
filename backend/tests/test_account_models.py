@@ -2,7 +2,14 @@ import pytest
 from pydantic import ValidationError
 
 from app.currencies import CURRENCY_DECIMALS
-from app.models.account import AccountCreate, AccountMemberCreate, AccountRole, AccountType, AccountUpdate
+from app.models.account import (
+    AccountCreate,
+    AccountMemberCreate,
+    AccountMemberUpdate,
+    AccountRole,
+    AccountType,
+    AccountUpdate,
+)
 
 
 def messages_of(error: ValidationError) -> list[tuple[tuple[int | str, ...], str]]:
@@ -218,3 +225,31 @@ def test_each_field_of_a_new_member_is_necessary(field: str) -> None:
         AccountMemberCreate.model_validate(values)
 
     assert messages_of(refusal.value) == [((field,), "Field required")]
+
+
+@pytest.mark.parametrize("role", AccountRole)
+def test_a_change_of_a_member_has_a_role(role: AccountRole) -> None:
+    assert AccountMemberUpdate.model_validate({"role": role.value}).role is role
+
+
+@pytest.mark.parametrize("role", ["", "admin", "Owner", None])
+def test_a_change_of_a_member_to_a_role_that_is_not_in_the_list_is_refused(role: str | None) -> None:
+    with pytest.raises(ValidationError) as refusal:
+        AccountMemberUpdate.model_validate({"role": role})
+
+    assert messages_of(refusal.value) == [(("role",), "Input should be 'owner', 'writer' or 'reader'")]
+
+
+def test_a_change_of_a_member_needs_a_role() -> None:
+    with pytest.raises(ValidationError) as refusal:
+        AccountMemberUpdate.model_validate({})
+
+    assert messages_of(refusal.value) == [(("role",), "Field required")]
+
+
+@pytest.mark.parametrize("field", ["email", "user_id", "account_id", "name"])
+def test_a_change_of_a_member_can_change_only_the_role(field: str) -> None:
+    with pytest.raises(ValidationError) as refusal:
+        AccountMemberUpdate.model_validate({"role": "reader", field: "a value"})
+
+    assert messages_of(refusal.value) == [((field,), "Extra inputs are not permitted")]

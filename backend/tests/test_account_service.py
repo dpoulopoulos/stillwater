@@ -1,16 +1,20 @@
 import uuid
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 
 import pytest
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, select
 
+from app.database import get_engine
 from app.exceptions import (
     AccountActionForbiddenError,
     AccountNotFoundError,
+    LastOwnerError,
     MemberEmailNotFoundError,
     MemberExistsError,
+    MemberNotFoundError,
 )
 from app.models.account import (
     Account,
@@ -18,6 +22,7 @@ from app.models.account import (
     AccountMember,
     AccountMemberCreate,
     AccountMemberPublic,
+    AccountMemberUpdate,
     AccountRole,
     AccountType,
     AccountUpdate,
@@ -234,6 +239,15 @@ def test_the_service_asks_the_function_for_the_rights(
         account_service.list_members(stored_ada, created.id)
     with pytest.raises(AccountActionForbiddenError):
         account_service.add_member(stored_ada, created.id, new_member())
+    with pytest.raises(AccountActionForbiddenError):
+        account_service.update_member(
+            stored_ada, created.id, stored_ada.id, AccountMemberUpdate(role=AccountRole.OWNER)
+        )
+    # The removal of a different member, and then the removal of the person who asks.
+    with pytest.raises(AccountActionForbiddenError):
+        account_service.remove_member(stored_ada, created.id, uuid.uuid4())
+    with pytest.raises(AccountActionForbiddenError):
+        account_service.remove_member(stored_ada, created.id, stored_ada.id)
 
     assert asked == [
         (AccountRole.OWNER, AccountAction.READ),
@@ -241,6 +255,9 @@ def test_the_service_asks_the_function_for_the_rights(
         (AccountRole.OWNER, AccountAction.DELETE_ACCOUNT),
         (AccountRole.OWNER, AccountAction.READ),
         (AccountRole.OWNER, AccountAction.MANAGE_MEMBERS),
+        (AccountRole.OWNER, AccountAction.MANAGE_MEMBERS),
+        (AccountRole.OWNER, AccountAction.MANAGE_MEMBERS),
+        (AccountRole.OWNER, AccountAction.LEAVE_ACCOUNT),
     ]
 
 
@@ -673,3 +690,353 @@ def test_the_second_of_two_parallel_adds_of_one_person_is_refused(
     assert members_of(session, created.id) == sorted([(stored_ada.id, "owner"), (stored_grace.id, "writer")])
     # The session is not broken, so the service works after the refusal.
     assert len(account_service.list_members(stored_ada, created.id)) == 2
+
+
+def to_role(role: AccountRole) -> AccountMemberUpdate:
+    """Give the change of a member to the role, as an owner sends it."""
+    return AccountMemberUpdate(role=role)
+
+
+@pytest.mark.parametrize(
+    ("before", "after"),
+    [
+        (AccountRole.READER, AccountRole.WRITER),
+        (AccountRole.WRITER, AccountRole.OWNER),
+        (AccountRole.READER, AccountRole.OWNER),
+        (AccountRole.OWNER, AccountRole.WRITER),
+        (AccountRole.OWNER, AccountRole.READER),
+        (AccountRole.WRITER, AccountRole.READER),
+        (AccountRole.WRITER, AccountRole.WRITER),
+    ],
+)
+def test_update_member_changes_the_role(
+    session: Session,
+    account_service: AccountService,
+    stored_ada: User,
+    stored_grace: User,
+    account: Account,
+    add_member: Callable[[Account, User, AccountRole], AccountMember],
+    before: AccountRole,
+    after: AccountRole,
+) -> None:
+    add_member(account, stored_ada, AccountRole.OWNER)
+    add_member(account, stored_grace, before)
+
+    member = account_service.update_member(stored_ada, account.id, stored_grace.id, to_role(after))
+
+    assert member == AccountMemberPublic(
+        user_id=stored_grace.id, email="grace@example.com", name="Grace Hopper", role=after
+    )
+    assert members_of(session, account.id) == sorted([(stored_ada.id, "owner"), (stored_grace.id, after.value)])
+    assert account_service.get(stored_grace, account.id).role is after
+
+
+def test_the_service_commits_the_new_role(
+    session: Session,
+    account_service: AccountService,
+    stored_ada: User,
+    stored_grace: User,
+    account: Account,
+    add_member: Callable[[Account, User, AccountRole], AccountMember],
+) -> None:
+    add_member(account, stored_ada, AccountRole.OWNER)
+    add_member(account, stored_grace, AccountRole.READER)
+    # The rows of the test are final, so the rollback below removes only the changes of the service.
+    session.commit()
+
+    account_service.update_member(stored_ada, account.id, stored_grace.id, to_role(AccountRole.WRITER))
+
+    session.rollback()
+    assert (stored_grace.id, "writer") in members_of(session, account.id)
+
+
+def test_an_owner_can_lower_themselves_when_the_account_has_a_second_owner(
+    session: Session,
+    account_service: AccountService,
+    stored_ada: User,
+    stored_grace: User,
+    account: Account,
+    add_member: Callable[[Account, User, AccountRole], AccountMember],
+) -> None:
+    add_member(account, stored_ada, AccountRole.OWNER)
+    add_member(account, stored_grace, AccountRole.OWNER)
+
+    member = account_service.update_member(stored_ada, account.id, stored_ada.id, to_role(AccountRole.READER))
+
+    assert (member.user_id, member.role) == (stored_ada.id, AccountRole.READER)
+    assert members_of(session, account.id) == sorted([(stored_ada.id, "reader"), (stored_grace.id, "owner")])
+
+
+@pytest.mark.parametrize("role", [AccountRole.WRITER, AccountRole.READER])
+def test_the_last_owner_cannot_get_a_lower_role(
+    session: Session,
+    account_service: AccountService,
+    stored_ada: User,
+    stored_grace: User,
+    account: Account,
+    add_member: Callable[[Account, User, AccountRole], AccountMember],
+    role: AccountRole,
+) -> None:
+    add_member(account, stored_ada, AccountRole.OWNER)
+    # A member who is not an owner does not count.
+    add_member(account, stored_grace, AccountRole.WRITER)
+
+    with pytest.raises(LastOwnerError):
+        account_service.update_member(stored_ada, account.id, stored_ada.id, to_role(role))
+
+    assert members_of(session, account.id) == sorted([(stored_ada.id, "owner"), (stored_grace.id, "writer")])
+
+
+def test_the_last_owner_can_get_the_owner_role_again(
+    session: Session, account_service: AccountService, stored_ada: User
+) -> None:
+    created = account_service.create(stored_ada, new_account())
+
+    member = account_service.update_member(stored_ada, created.id, stored_ada.id, to_role(AccountRole.OWNER))
+
+    # The change takes no owner from the account, so it is not refused.
+    assert member.role is AccountRole.OWNER
+
+
+@pytest.mark.parametrize("role", [AccountRole.WRITER, AccountRole.READER])
+def test_update_member_refuses_a_member_who_is_not_an_owner(
+    session: Session,
+    account_service: AccountService,
+    stored_ada: User,
+    stored_grace: User,
+    account: Account,
+    add_member: Callable[[Account, User, AccountRole], AccountMember],
+    role: AccountRole,
+) -> None:
+    add_member(account, stored_ada, AccountRole.OWNER)
+    add_member(account, stored_grace, role)
+
+    # A change of the person who asks, of a different member, and of a person who is not a member.
+    for user_id in [stored_grace.id, stored_ada.id, uuid.uuid4()]:
+        with pytest.raises(AccountActionForbiddenError):
+            account_service.update_member(stored_grace, account.id, user_id, to_role(AccountRole.OWNER))
+
+    assert members_of(session, account.id) == sorted([(stored_ada.id, "owner"), (stored_grace.id, role.value)])
+
+
+def test_update_member_refuses_a_person_who_is_not_a_member(
+    session: Session, account_service: AccountService, stored_ada: User, stored_grace: User
+) -> None:
+    created = account_service.create(stored_ada, new_account())
+
+    for user_id in [stored_ada.id, stored_grace.id]:
+        with pytest.raises(AccountNotFoundError):
+            account_service.update_member(stored_grace, created.id, user_id, to_role(AccountRole.READER))
+
+    assert members_of(session, created.id) == [(stored_ada.id, "owner")]
+
+
+def test_update_member_refuses_an_account_that_does_not_exist(
+    account_service: AccountService, stored_ada: User
+) -> None:
+    with pytest.raises(AccountNotFoundError):
+        account_service.update_member(stored_ada, uuid.uuid4(), stored_ada.id, to_role(AccountRole.OWNER))
+
+
+def test_update_member_refuses_a_user_who_is_not_a_member(
+    account_service: AccountService, stored_ada: User, stored_grace: User
+) -> None:
+    created = account_service.create(stored_ada, new_account())
+
+    # A user who is not a member of this account, and an ID that no user has.
+    for user_id in [stored_grace.id, uuid.uuid4()]:
+        with pytest.raises(MemberNotFoundError):
+            account_service.update_member(stored_ada, created.id, user_id, to_role(AccountRole.READER))
+
+    assert account_service.list_for_user(stored_grace) == []
+
+
+@pytest.mark.parametrize("role", AccountRole)
+def test_an_owner_can_remove_a_member_with_each_role(
+    session: Session,
+    account_service: AccountService,
+    stored_ada: User,
+    stored_grace: User,
+    account: Account,
+    add_member: Callable[[Account, User, AccountRole], AccountMember],
+    role: AccountRole,
+) -> None:
+    add_member(account, stored_ada, AccountRole.OWNER)
+    add_member(account, stored_grace, role)
+
+    account_service.remove_member(stored_ada, account.id, stored_grace.id)
+
+    assert members_of(session, account.id) == [(stored_ada.id, "owner")]
+    # The person has no access after the removal.
+    assert account_service.list_for_user(stored_grace) == []
+    with pytest.raises(AccountNotFoundError):
+        account_service.get(stored_grace, account.id)
+
+
+@pytest.mark.parametrize("role", [AccountRole.WRITER, AccountRole.READER])
+def test_a_member_who_is_not_an_owner_can_leave(
+    session: Session,
+    account_service: AccountService,
+    stored_ada: User,
+    stored_grace: User,
+    account: Account,
+    add_member: Callable[[Account, User, AccountRole], AccountMember],
+    role: AccountRole,
+) -> None:
+    add_member(account, stored_ada, AccountRole.OWNER)
+    add_member(account, stored_grace, role)
+
+    account_service.remove_member(stored_grace, account.id, stored_grace.id)
+
+    assert members_of(session, account.id) == [(stored_ada.id, "owner")]
+    assert account_service.list_for_user(stored_grace) == []
+    # The account stays for the other member.
+    assert account_service.get(stored_ada, account.id).role is AccountRole.OWNER
+
+
+def test_an_owner_can_leave_when_the_account_has_a_second_owner(
+    session: Session,
+    account_service: AccountService,
+    stored_ada: User,
+    stored_grace: User,
+    account: Account,
+    add_member: Callable[[Account, User, AccountRole], AccountMember],
+) -> None:
+    add_member(account, stored_ada, AccountRole.OWNER)
+    add_member(account, stored_grace, AccountRole.OWNER)
+
+    account_service.remove_member(stored_ada, account.id, stored_ada.id)
+
+    assert members_of(session, account.id) == [(stored_grace.id, "owner")]
+
+
+def test_the_service_commits_the_removal(
+    session: Session,
+    account_service: AccountService,
+    stored_ada: User,
+    stored_grace: User,
+    account: Account,
+    add_member: Callable[[Account, User, AccountRole], AccountMember],
+) -> None:
+    add_member(account, stored_ada, AccountRole.OWNER)
+    add_member(account, stored_grace, AccountRole.READER)
+    # The rows of the test are final, so the rollback below removes only the changes of the service.
+    session.commit()
+
+    account_service.remove_member(stored_ada, account.id, stored_grace.id)
+
+    session.rollback()
+    assert members_of(session, account.id) == [(stored_ada.id, "owner")]
+
+
+def test_the_last_owner_cannot_leave(
+    session: Session,
+    account_service: AccountService,
+    stored_ada: User,
+    stored_grace: User,
+    account: Account,
+    add_member: Callable[[Account, User, AccountRole], AccountMember],
+) -> None:
+    add_member(account, stored_ada, AccountRole.OWNER)
+    # A member who is not an owner does not count.
+    add_member(account, stored_grace, AccountRole.WRITER)
+
+    with pytest.raises(LastOwnerError):
+        account_service.remove_member(stored_ada, account.id, stored_ada.id)
+
+    assert members_of(session, account.id) == sorted([(stored_ada.id, "owner"), (stored_grace.id, "writer")])
+
+
+def test_the_only_member_of_an_account_cannot_leave(
+    session: Session, account_service: AccountService, stored_ada: User
+) -> None:
+    created = account_service.create(stored_ada, new_account())
+
+    with pytest.raises(LastOwnerError):
+        account_service.remove_member(stored_ada, created.id, stored_ada.id)
+
+    assert members_of(session, created.id) == [(stored_ada.id, "owner")]
+
+
+@pytest.mark.parametrize("role", [AccountRole.WRITER, AccountRole.READER])
+def test_a_member_who_is_not_an_owner_cannot_remove_a_different_member(
+    session: Session,
+    account_service: AccountService,
+    stored_ada: User,
+    stored_grace: User,
+    account: Account,
+    add_member: Callable[[Account, User, AccountRole], AccountMember],
+    role: AccountRole,
+) -> None:
+    add_member(account, stored_ada, AccountRole.OWNER)
+    add_member(account, stored_grace, role)
+
+    # A different member, and a person who is not a member. The answer is the same for the two.
+    for user_id in [stored_ada.id, uuid.uuid4()]:
+        with pytest.raises(AccountActionForbiddenError):
+            account_service.remove_member(stored_grace, account.id, user_id)
+
+    assert members_of(session, account.id) == sorted([(stored_ada.id, "owner"), (stored_grace.id, role.value)])
+
+
+def test_remove_member_refuses_a_person_who_is_not_a_member(
+    session: Session, account_service: AccountService, stored_ada: User, stored_grace: User
+) -> None:
+    created = account_service.create(stored_ada, new_account())
+
+    for user_id in [stored_ada.id, stored_grace.id]:
+        with pytest.raises(AccountNotFoundError):
+            account_service.remove_member(stored_grace, created.id, user_id)
+
+    assert members_of(session, created.id) == [(stored_ada.id, "owner")]
+
+
+def test_remove_member_refuses_an_account_that_does_not_exist(
+    account_service: AccountService, stored_ada: User
+) -> None:
+    with pytest.raises(AccountNotFoundError):
+        account_service.remove_member(stored_ada, uuid.uuid4(), stored_ada.id)
+
+
+def test_remove_member_refuses_a_user_who_is_not_a_member(
+    session: Session, account_service: AccountService, stored_ada: User, stored_grace: User
+) -> None:
+    created = account_service.create(stored_ada, new_account())
+
+    # A user who is not a member of this account, and an ID that no user has.
+    for user_id in [stored_grace.id, uuid.uuid4()]:
+        with pytest.raises(MemberNotFoundError):
+            account_service.remove_member(stored_ada, created.id, user_id)
+
+    assert members_of(session, created.id) == [(stored_ada.id, "owner")]
+
+
+@pytest.mark.parametrize("way", ["leave", "get a lower role"])
+def test_two_owners_who_go_at_the_same_time_leave_one_owner(
+    two_owners: tuple[uuid.UUID, uuid.UUID, uuid.UUID],
+    parallel_account_service: Callable[[], AccountService],
+    way: str,
+) -> None:
+    account_id, first_id, second_id = two_owners
+
+    def go(service: AccountService, user_id: uuid.UUID) -> str:
+        """Take the owner role from the person, as a request of that person does. Tell how it ended."""
+        user = service.user_repository.get_by_id(user_id)
+        assert user is not None
+        try:
+            if way == "leave":
+                service.remove_member(user, account_id, user_id)
+            else:
+                service.update_member(user, account_id, user_id, to_role(AccountRole.READER))
+        except LastOwnerError:
+            return "refused"
+        return "done"
+
+    services = [parallel_account_service(), parallel_account_service()]
+    with ThreadPoolExecutor(max_workers=2) as threads:
+        results = list(threads.map(go, services, [first_id, second_id]))
+
+    # Without the lock, each request sees two owners, and the two go.
+    assert sorted(results) == ["done", "refused"]
+    with Session(get_engine()) as check:
+        assert [role for _, role in members_of(check, account_id)].count("owner") == 1
