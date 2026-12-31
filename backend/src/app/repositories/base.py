@@ -1,4 +1,6 @@
 import uuid
+from collections.abc import Mapping
+from typing import Any
 
 from sqlmodel import Session, SQLModel
 
@@ -31,3 +33,24 @@ class BaseRepository[T: SQLModel]:
         self.add(entity)
         self._flush()
         return entity
+
+    def update(self, entity: T, values: Mapping[str, Any]) -> T:
+        """Put the values in the entity, and write the change to the database. The service must commit.
+
+        Each key is the name of a field. A field that the values do not have stays as it is.
+
+        Raises:
+            ValueError: If a key is not a field of the entity. Then no value changes.
+        """
+        unknown = sorted(values.keys() - self.model_class.model_fields.keys())
+        if unknown:
+            fields = ", ".join(f"`{field}`" for field in unknown)
+            raise ValueError(f"`{self.model_class.__name__}` has no field {fields}.")
+        for field, value in values.items():
+            setattr(entity, field, value)
+        return self.save(entity)
+
+    def delete(self, entity: T) -> None:
+        """Remove the row of the entity from the database. The service must commit."""
+        self.session.delete(entity)
+        self._flush()
