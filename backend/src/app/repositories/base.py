@@ -1,5 +1,5 @@
 import uuid
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from typing import Any
 
 from sqlmodel import Session, SQLModel
@@ -33,6 +33,16 @@ class BaseRepository[T: SQLModel]:
         self.add(entity)
         self._flush()
         return entity
+
+    def save_all(self, entities: Iterable[T]) -> list[T]:
+        """Write each new or changed entity to the database, in one flush. The service must commit.
+
+        The rows of one table go to the database in the order of the entities.
+        """
+        saved = list(entities)
+        self.session.add_all(saved)
+        self._flush()
+        return saved
 
     def update(self, entity: T, values: Mapping[str, Any]) -> T:
         """Put the values in the entity, and write the change to the database. The service must commit.
