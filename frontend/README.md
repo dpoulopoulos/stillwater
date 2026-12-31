@@ -74,3 +74,19 @@ export default defineConfig([
   },
 ])
 ```
+
+## The API client
+
+The frontend calls the data routes of the backend only through the client in `src/api`. A tool makes the client from `openapi.json`, the OpenAPI schema of the backend. The schema and the client are in Git, so a build of the frontend needs no Python.
+
+The sign-in and the sign-out are not in the client. The browser must go to these routes, because each one answers with a redirect. For the sign-in, send the browser to `/api/auth/google/login`. For the sign-out, send a form with the `POST` method to `/api/auth/google/logout`.
+
+Run this command after each change in the API of the backend, for example a new route or a changed model:
+
+```bash
+pnpm generate:api
+```
+
+The command first writes the schema with a script of the backend, so it needs uv. It needs no database and no `.env` file. Then it makes the client again. Commit the changed files together with the change in the backend.
+
+Do not change `openapi.json` or the files in `src/api` by hand, because the command writes them again. ESLint and Prettier ignore them.
