@@ -34,9 +34,12 @@ from app import database, mail
 from app.auth import GOOGLE_ISSUER, google_config
 from app.exceptions import ConflictError, NotFoundError, ValidationError
 from app.main import app, create_app
+from app.repositories.user import UserRepository
+from app.services.user import UserService
 from app.settings import get_database_settings, get_settings
 from tests.fake_google import FakeGoogle
 from tests.fake_smtp import FakeSmtp
+from tests.late_user_repository import LateUserRepository
 from tests.silent_proxy import SilentProxy
 
 BACKEND_FOLDER = Path(__file__).parent.parent
@@ -93,6 +96,27 @@ def session() -> Iterator[Session]:
         with Session(connection, join_transaction_mode="create_savepoint") as test_session:
             yield test_session
         transaction.rollback()
+
+
+@pytest.fixture
+def user_service(session: Session) -> UserService:
+    """Give a test a user service. The `session` fixture removes its rows after the test."""
+    return UserService(session, UserRepository(session))
+
+
+@pytest.fixture
+def late_user_service(session: Session) -> UserService:
+    """Give a test a user service that finds no user at its first search.
+
+    It acts as the second of two parallel first requests does.
+    """
+    return UserService(session, LateUserRepository(session))
+
+
+@pytest.fixture
+def ada(google_issuer: str) -> User:
+    """Give a test a person who signed in with Google, with a verified email."""
+    return User(id="1234", issuer=google_issuer, email="ada@example.com", name="Ada Lovelace", email_verified=True)
 
 
 @pytest.fixture
