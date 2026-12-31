@@ -9,13 +9,17 @@ export type ClientOptions = {
  *
  * What a client learns about a user.
  *
- * Google does not always send a value, so each field can be empty.
+ * Google does not always send a name, so the name can be empty.
  */
 export type UserPublic = {
     /**
+     * Id
+     */
+    id: string;
+    /**
      * Email
      */
-    email: string | null;
+    email: string;
     /**
      * Name
      */
@@ -54,6 +58,10 @@ export type UsersMeErrors = {
      * Nobody is signed in.
      */
     401: unknown;
+    /**
+     * The sign-in gave no verified email address.
+     */
+    403: unknown;
 };
 
 export type UsersMeResponses = {

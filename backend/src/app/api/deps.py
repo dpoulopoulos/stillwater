@@ -1,0 +1,43 @@
+"""The dependencies of the routes. A route asks for a service here, and never makes one itself."""
+
+from typing import Annotated
+
+import fastgate
+from fastapi import Depends
+
+from app.database import SessionDep
+from app.models.user import User
+from app.repositories.user import UserRepository
+from app.services.user import UserService
+
+
+def get_user_repository(session: SessionDep) -> UserRepository:
+    """Give a user repository that uses the session of the request."""
+    return UserRepository(session)
+
+
+UserRepositoryDep = Annotated[UserRepository, Depends(get_user_repository)]
+
+
+def get_user_service(session: SessionDep, user_repository: UserRepositoryDep) -> UserService:
+    """Give a user service that uses the session of the request."""
+    return UserService(session, user_repository)
+
+
+UserServiceDep = Annotated[UserService, Depends(get_user_service)]
+
+
+def get_current_user(
+    signed_in: Annotated[fastgate.User, Depends(fastgate.current_user)], user_service: UserServiceDep
+) -> User:
+    """Give the row of the signed-in person. The first request of a person makes the row.
+
+    fastgate has no hook that runs after the sign-in, so the row is made here.
+
+    The answer is 401 when nobody is signed in, and 403 when the sign-in gave no verified email.
+    """
+    return user_service.get_or_create(signed_in)
+
+
+# Each route that needs the user asks for this, and not for the user of fastgate.
+CurrentUser = Annotated[User, Depends(get_current_user)]

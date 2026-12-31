@@ -37,7 +37,7 @@
           "users"
         ],
         "summary": "Me",
-        "description": "Return the signed-in user. The answer is 401 when nobody is signed in.",
+        "description": "Return the signed-in user, as the database has it.\n\nThe answer is 401 when nobody is signed in, and 403 when the sign-in gave no verified email address.",
         "operationId": "users-me",
         "responses": {
           "200": {
@@ -52,6 +52,9 @@
           },
           "401": {
             "description": "Nobody is signed in."
+          },
+          "403": {
+            "description": "The sign-in gave no verified email address."
           }
         }
       }
@@ -61,15 +64,13 @@
     "schemas": {
       "UserPublic": {
         "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
           "email": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
+            "type": "string",
             "title": "Email"
           },
           "name": {
@@ -86,11 +87,12 @@
         },
         "type": "object",
         "required": [
+          "id",
           "email",
           "name"
         ],
         "title": "UserPublic",
-        "description": "What a client learns about a user.\n\nGoogle does not always send a value, so each field can be empty."
+        "description": "What a client learns about a user.\n\nGoogle does not always send a name, so the name can be empty."
       }
     }
   }
