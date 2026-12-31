@@ -136,6 +136,12 @@ def ada(google_issuer: str) -> User:
 
 
 @pytest.fixture
+def grace(google_issuer: str) -> User:
+    """Give a test a second person who signed in with Google, with a verified email."""
+    return User(id="5678", issuer=google_issuer, email="grace@example.com", name="Grace Hopper", email_verified=True)
+
+
+@pytest.fixture
 def stored_ada(session: Session, google_issuer: str) -> StoredUser:
     """Give a test a user who is in the database. The `session` fixture removes the row after the test."""
     user = StoredUser(issuer=google_issuer, subject="1234", email="ada@example.com", name="Ada Lovelace")
