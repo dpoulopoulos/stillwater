@@ -101,3 +101,67 @@ test('the list loads again when the person asks for it after a failure', async (
   expect(within(list).getByText('Everyday')).toBeInTheDocument()
   expect(screen.queryByRole('alert')).not.toBeInTheDocument()
 })
+
+test('the text for a person with no accounts has the one button that opens the form', async () => {
+  stubRoutes({ 'GET /api/v1/accounts': { body: [] } })
+  renderWithQueryClient(<AccountList />)
+  await screen.findByText('You have no accounts.')
+
+  // One clear action: the page has no second button for the same thing.
+  await userEvent.click(screen.getByRole('button', { name: 'Add account' }))
+
+  expect(screen.getByRole('dialog', { name: 'Add an account' })).toBeInTheDocument()
+})
+
+test('the list has a button that opens the form', async () => {
+  stubRoutes({ 'GET /api/v1/accounts': { body: [everyday] } })
+  renderWithQueryClient(<AccountList />)
+  await screen.findByRole('list', { name: 'Accounts' })
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+
+  await userEvent.click(screen.getByRole('button', { name: 'Add account' }))
+
+  expect(screen.getByRole('dialog', { name: 'Add an account' })).toBeInTheDocument()
+})
+
+test('the list has no button for the form while it loads or after a failure', async () => {
+  stubRoutes({ 'GET /api/v1/accounts': { body: { detail: 'Internal Server Error' }, status: 500 } })
+
+  renderWithQueryClient(<AccountList />)
+
+  expect(screen.queryByRole('button', { name: 'Add account' })).not.toBeInTheDocument()
+  await screen.findByRole('alert')
+  expect(screen.queryByRole('button', { name: 'Add account' })).not.toBeInTheDocument()
+})
+
+test('the list shows a new account after a save, with no reload of the page', async () => {
+  // The backend keeps the accounts, as the real one does.
+  const saved: AccountPublic[] = []
+  const backend = stubRoutes({
+    'GET /api/v1/accounts': () => ({ body: [...saved] }),
+    'POST /api/v1/accounts': () => {
+      saved.push(everyday)
+      return { body: everyday, status: 201 }
+    },
+  })
+  renderWithQueryClient(<AccountList />)
+  await screen.findByText('You have no accounts.')
+
+  await userEvent.click(screen.getByRole('button', { name: 'Add account' }))
+  await userEvent.type(screen.getByRole('textbox', { name: 'Name' }), 'Everyday')
+  await userEvent.click(screen.getByRole('combobox', { name: 'Currency' }))
+  await userEvent.click(screen.getByRole('option', { name: /Euro/ }))
+  await userEvent.click(
+    within(screen.getByRole('dialog')).getByRole('button', { name: 'Add account' }),
+  )
+
+  const list = await screen.findByRole('list', { name: 'Accounts' })
+  expect(within(list).getByText('Everyday')).toBeInTheDocument()
+  expect(screen.queryByText('You have no accounts.')).not.toBeInTheDocument()
+  // The dialog closes, and the form is empty when it opens again.
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: 'Add account' }))
+  expect(screen.getByRole('textbox', { name: 'Name' })).toHaveValue('')
+  // The list asked the backend again after the save: two reads, and one save between them.
+  expect(backend.mock.calls.map(([request]) => request.method)).toEqual(['GET', 'POST', 'GET'])
+})
