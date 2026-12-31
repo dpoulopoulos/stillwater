@@ -21,5 +21,7 @@ RUN uv sync --locked
 
 EXPOSE 8000
 
+# Apply the migrations first. When one fails, the container stops and the app does not start.
 # `uv run` installs a changed lock file at start. `fastapi dev` restarts the app on a change in src.
-CMD ["uv", "run", "--locked", "fastapi", "dev", "src/app/main.py", "--host", "0.0.0.0", "--reload-dir", "src"]
+# A hot reload does not run the migrations again. Restart the container for a new migration.
+CMD ["sh", "-c", "uv run --locked alembic upgrade head && exec uv run --locked fastapi dev src/app/main.py --host 0.0.0.0 --reload-dir src"]
