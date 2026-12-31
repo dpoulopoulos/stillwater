@@ -1,5 +1,6 @@
 import react, { reactCompilerPreset } from '@vitejs/plugin-react'
 import babel from '@rolldown/plugin-babel'
+import tailwindcss from '@tailwindcss/vite'
 import { defineConfig } from 'vitest/config'
 
 // The address of the backend, as the Vite server reaches it. In Docker Compose, the
@@ -8,7 +9,7 @@ const backendUrl = process.env.BACKEND_URL || 'http://localhost:8000'
 
 // https://vite.dev/config/
 export default defineConfig({
-  plugins: [react(), babel({ presets: [reactCompilerPreset()] })],
+  plugins: [react(), babel({ presets: [reactCompilerPreset()] }), tailwindcss()],
   server: {
     // The browser talks only to the Vite server, so the frontend and the backend are one
     // site for it. The Vite server sends each request for /api to the backend. The
