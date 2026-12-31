@@ -1,7 +1,7 @@
 import { type DefaultError, QueryClient } from '@tanstack/react-query'
 import { expect, expectTypeOf, test, vi } from 'vitest'
 
-import { usersMe, type UserPublic } from '@/api'
+import { accountsCreate, accountsGet, type AccountPublic, usersMe, type UserPublic } from '@/api'
 import { usersMeOptions } from '@/api/@tanstack/react-query.gen'
 import { ApiError } from '@/lib/api-error'
 import { stubBackend } from '@/test/backend'
@@ -95,4 +95,46 @@ test('the API error has no status when no answer comes', async () => {
     status: undefined,
     cause: failure,
   })
+})
+
+test('the client sends the values of a new account to the backend', async () => {
+  const account: AccountPublic = {
+    id: '0b9d4c1e-2f3a-4b5c-8d6e-7f8a9b0c1d2e',
+    name: 'Everyday',
+    type: 'current',
+    currency: 'EUR',
+    created_at: '2026-12-31T10:00:00Z',
+    role: 'owner',
+  }
+  const backend = stubBackend(account, 201)
+
+  const { data } = await accountsCreate({
+    body: { name: 'Everyday', type: 'current', currency: 'EUR' },
+  })
+
+  const request = backend.mock.calls[0][0]
+  expect(request.method).toBe('POST')
+  expect(new URL(request.url).pathname).toBe('/api/v1/accounts')
+  expect(await request.json()).toEqual({
+    name: 'Everyday',
+    type: 'current',
+    currency: 'EUR',
+  })
+  expect(data).toEqual(account)
+  expectTypeOf(data).toEqualTypeOf<AccountPublic | undefined>()
+})
+
+test('the client puts the ID of an account in the path', async () => {
+  const refusal = { detail: 'There is no account with this ID.' }
+  const backend = stubBackend(refusal, 404)
+  const id = '0b9d4c1e-2f3a-4b5c-8d6e-7f8a9b0c1d2e'
+
+  const { data, error, response } = await accountsGet({
+    path: { account_id: id },
+  })
+
+  expect(new URL(backend.mock.calls[0][0].url).pathname).toBe(`/api/v1/accounts/${id}`)
+  expect(data).toBeUndefined()
+  expect(response?.status).toBe(404)
+  expect(error).toEqual(refusal)
 })

@@ -2,7 +2,7 @@
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { HealthCheckData, HealthCheckResponses, UsersMeData, UsersMeErrors, UsersMeResponses } from './types.gen';
+import type { AccountsCreateData, AccountsCreateErrors, AccountsCreateResponses, AccountsGetData, AccountsGetErrors, AccountsGetResponses, AccountsListAllData, AccountsListAllErrors, AccountsListAllResponses, HealthCheckData, HealthCheckResponses, UsersMeData, UsersMeErrors, UsersMeResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -33,3 +33,36 @@ export const healthCheck = <ThrowOnError extends boolean = false>(options?: Opti
  * The answer is 401 when nobody is signed in, and 403 when the sign-in gave no verified email address.
  */
 export const usersMe = <ThrowOnError extends boolean = false>(options?: Options<UsersMeData, ThrowOnError>): RequestResult<UsersMeResponses, UsersMeErrors, ThrowOnError> => (options?.client ?? client).get<UsersMeResponses, UsersMeErrors, ThrowOnError>({ url: '/api/v1/me', ...options });
+
+/**
+ * List All
+ *
+ * Return the accounts where the signed-in person is a member, in the order of the names.
+ */
+export const accountsListAll = <ThrowOnError extends boolean = false>(options?: Options<AccountsListAllData, ThrowOnError>): RequestResult<AccountsListAllResponses, AccountsListAllErrors, ThrowOnError> => (options?.client ?? client).get<AccountsListAllResponses, AccountsListAllErrors, ThrowOnError>({ url: '/api/v1/accounts', ...options });
+
+/**
+ * Create
+ *
+ * Make an account. The signed-in person becomes its owner.
+ *
+ * The spaces at the two ends of the name go. The answer is 422 when the name is empty or longer than
+ * 100 characters, when the type is not in the list, or when the currency is not an ISO 4217 code.
+ */
+export const accountsCreate = <ThrowOnError extends boolean = false>(options: Options<AccountsCreateData, ThrowOnError>): RequestResult<AccountsCreateResponses, AccountsCreateErrors, ThrowOnError> => (options.client ?? client).post<AccountsCreateResponses, AccountsCreateErrors, ThrowOnError>({
+    url: '/api/v1/accounts',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Get
+ *
+ * Return one account of the signed-in person.
+ *
+ * The answer is 404 when the account does not exist, and also when the person is not a member of it.
+ */
+export const accountsGet = <ThrowOnError extends boolean = false>(options: Options<AccountsGetData, ThrowOnError>): RequestResult<AccountsGetResponses, AccountsGetErrors, ThrowOnError> => (options.client ?? client).get<AccountsGetResponses, AccountsGetErrors, ThrowOnError>({ url: '/api/v1/accounts/{account_id}', ...options });

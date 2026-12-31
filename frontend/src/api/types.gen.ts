@@ -5,6 +5,69 @@ export type ClientOptions = {
 };
 
 /**
+ * AccountCreate
+ *
+ * What a client sends to make an account. Values that break a rule do not make this object.
+ */
+export type AccountCreate = {
+    /**
+     * Name
+     */
+    name: string;
+    type: AccountType;
+    /**
+     * Currency
+     */
+    currency: string;
+};
+
+/**
+ * AccountPublic
+ *
+ * What a client learns about an account. It has no balance for now.
+ */
+export type AccountPublic = {
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Name
+     */
+    name: string;
+    type: AccountType;
+    /**
+     * Currency
+     */
+    currency: string;
+    /**
+     * Created At
+     */
+    created_at: string;
+    role: AccountRole;
+};
+
+/**
+ * AccountRole
+ */
+export type AccountRole = 'owner' | 'writer' | 'reader';
+
+/**
+ * AccountType
+ */
+export type AccountType = 'cash' | 'current' | 'savings' | 'credit_card';
+
+/**
+ * HTTPValidationError
+ */
+export type HttpValidationError = {
+    /**
+     * Detail
+     */
+    detail?: Array<ValidationError>;
+};
+
+/**
  * UserPublic
  *
  * What a client learns about a user.
@@ -24,6 +87,34 @@ export type UserPublic = {
      * Name
      */
     name: string | null;
+};
+
+/**
+ * ValidationError
+ */
+export type ValidationError = {
+    /**
+     * Location
+     */
+    loc: Array<string | number>;
+    /**
+     * Message
+     */
+    msg: string;
+    /**
+     * Error Type
+     */
+    type: string;
+    /**
+     * Input
+     */
+    input?: unknown;
+    /**
+     * Context
+     */
+    ctx?: {
+        [key: string]: unknown;
+    };
 };
 
 export type HealthCheckData = {
@@ -72,3 +163,107 @@ export type UsersMeResponses = {
 };
 
 export type UsersMeResponse = UsersMeResponses[keyof UsersMeResponses];
+
+export type AccountsListAllData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/accounts';
+};
+
+export type AccountsListAllErrors = {
+    /**
+     * Nobody is signed in.
+     */
+    401: unknown;
+    /**
+     * The sign-in gave no verified email address.
+     */
+    403: unknown;
+};
+
+export type AccountsListAllResponses = {
+    /**
+     * Response Accounts-List All
+     *
+     * Successful Response
+     */
+    200: Array<AccountPublic>;
+};
+
+export type AccountsListAllResponse = AccountsListAllResponses[keyof AccountsListAllResponses];
+
+export type AccountsCreateData = {
+    body: AccountCreate;
+    path?: never;
+    query?: never;
+    url: '/api/v1/accounts';
+};
+
+export type AccountsCreateErrors = {
+    /**
+     * Nobody is signed in.
+     */
+    401: unknown;
+    /**
+     * The sign-in gave no verified email address.
+     */
+    403: unknown;
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type AccountsCreateError = AccountsCreateErrors[keyof AccountsCreateErrors];
+
+export type AccountsCreateResponses = {
+    /**
+     * Successful Response
+     */
+    201: AccountPublic;
+};
+
+export type AccountsCreateResponse = AccountsCreateResponses[keyof AccountsCreateResponses];
+
+export type AccountsGetData = {
+    body?: never;
+    path: {
+        /**
+         * Account Id
+         */
+        account_id: string;
+    };
+    query?: never;
+    url: '/api/v1/accounts/{account_id}';
+};
+
+export type AccountsGetErrors = {
+    /**
+     * Nobody is signed in.
+     */
+    401: unknown;
+    /**
+     * The sign-in gave no verified email address.
+     */
+    403: unknown;
+    /**
+     * The person has no account with this ID.
+     */
+    404: unknown;
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type AccountsGetError = AccountsGetErrors[keyof AccountsGetErrors];
+
+export type AccountsGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: AccountPublic;
+};
+
+export type AccountsGetResponse = AccountsGetResponses[keyof AccountsGetResponses];

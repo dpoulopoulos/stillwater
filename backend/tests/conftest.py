@@ -293,6 +293,20 @@ def sign_in(browser: TestClient, google: FakeGoogle) -> Callable[[], httpx2.Resp
     return do_sign_in
 
 
+@pytest.fixture
+def sign_in_as_grace(
+    browser: TestClient, google: FakeGoogle, sign_in: Callable[[], httpx2.Response]
+) -> Callable[[], None]:
+    """Give a test a function that signs the first person out, and signs a second person in."""
+
+    def do_sign_in_as_grace() -> None:
+        browser.post("/api/auth/google/logout")
+        google.person.update({"sub": "google-user-2", "email": "grace@example.com", "name": "Grace Hopper"})
+        sign_in()
+
+    return do_sign_in_as_grace
+
+
 @pytest.fixture(autouse=True)
 def outbox(monkeypatch: pytest.MonkeyPatch) -> list[EmailMessage]:
     """Put a fake sender in the place of the real one, so no test opens a connection to a mail server.
