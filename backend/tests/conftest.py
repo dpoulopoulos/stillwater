@@ -33,7 +33,7 @@ os.environ["GOOGLE_REDIRECT_URI"] = "http://localhost:8000/api/auth/google/callb
 os.environ["SMTP_HOST"] = "smtp.example.com"
 os.environ["EMAIL_FROM"] = "stillwater@example.com"
 
-from app import database, email_templates, mail
+from app import database, default_categories, email_templates, mail
 from app.auth import GOOGLE_ISSUER, google_config
 from app.exceptions import ConflictError, ForbiddenError, NotFoundError, ValidationError
 from app.main import app, create_app
@@ -229,6 +229,40 @@ def add_child(session: Session) -> Callable[[Category, str], Category]:
         return child
 
     return do_add_child
+
+
+@pytest.fixture
+def write_default_set(tmp_path: Path) -> Callable[[str], Path]:
+    """Give a test a function that writes the text of a default set to a YAML file, and gives the path of the file.
+
+    The file is in a folder that pytest removes.
+    """
+
+    def do_write_default_set(text: str) -> Path:
+        path = tmp_path / "default_categories.yaml"
+        path.write_text(text, encoding="utf-8")
+        return path
+
+    return do_write_default_set
+
+
+@pytest.fixture
+def small_default_set(write_default_set: Callable[[str], Path], monkeypatch: pytest.MonkeyPatch) -> None:
+    """Put a small default set in the place of the set of the app: two expenses, one with two children, and one income.
+
+    So a test does not depend on the file of the app, which a person can change.
+    """
+    path = write_default_set(
+        "expense:\n"
+        "  - name: Food\n"
+        "    children:\n"
+        "      - Groceries\n"
+        "      - Restaurants\n"
+        "  - name: Other\n"
+        "income:\n"
+        "  - name: Salary\n"
+    )
+    monkeypatch.setattr(default_categories, "DEFAULT_CATEGORIES", default_categories.load_default_categories(path))
 
 
 @pytest.fixture
