@@ -1,11 +1,15 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { UserMinus } from 'lucide-react'
 import { type SubmitEvent, useState } from 'react'
 
 import type { AccountMemberPublic, AccountPublic, AccountRole, UserPublic } from '@/api'
 import {
   accountsAddMemberMutation,
+  accountsListAllQueryKey,
   accountsListMembersOptions,
   accountsListMembersQueryKey,
+  accountsRemoveMemberMutation,
+  accountsUpdateMemberMutation,
 } from '@/api/@tanstack/react-query.gen'
 import { Button } from '@/components/ui/button'
 import {
@@ -102,14 +106,35 @@ function AddMemberForm({ account }: { account: AccountPublic }) {
   )
 }
 
-/** One member in the list. `isSelf` tells that the member is the person who looks. */
-function MemberItem({ member, isSelf }: { member: AccountMemberPublic; isSelf: boolean }) {
+/**
+ * One member in the list. `isSelf` tells that the member is the person who looks. An owner
+ * gets the controls: `onRoleChange` gives the member a new role, and `onRemove` takes the
+ * access from the member. `role` is the role that the row shows.
+ */
+function MemberItem({
+  member,
+  role,
+  isSelf,
+  canManage,
+  disabled,
+  onRoleChange,
+  onRemove,
+}: {
+  member: AccountMemberPublic
+  role: AccountRole
+  isSelf: boolean
+  canManage: boolean
+  disabled: boolean
+  onRoleChange: (role: AccountRole) => void
+  onRemove: () => void
+}) {
+  // Google does not always send a name. Each member has an email.
+  const label = member.name ?? member.email
   return (
     <li className="flex items-center gap-3 py-3">
       <div className="flex min-w-0 flex-1 flex-col">
         <span className="flex gap-1.5 font-medium">
-          {/* Google does not always send a name. Each member has an email. */}
-          <span className="truncate">{member.name ?? member.email}</span>
+          <span className="truncate">{label}</span>
           {isSelf && <span className="font-normal text-muted-foreground">(you)</span>}
         </span>
         {/* The email tells two people with the same name apart. */}
@@ -117,14 +142,133 @@ function MemberItem({ member, isSelf }: { member: AccountMemberPublic; isSelf: b
           <span className="truncate text-xs text-muted-foreground">{member.email}</span>
         )}
       </div>
-      <span className="rounded-full bg-secondary px-2.5 py-0.5 text-xs font-medium text-secondary-foreground">
-        {ACCOUNT_ROLE_NAMES[member.role]}
-      </span>
+      {canManage ? (
+        // The member is in the label, so a screen reader tells the controls of two
+        // members apart.
+        <NativeSelect
+          size="sm"
+          aria-label={`Role of ${label}`}
+          value={role}
+          disabled={disabled}
+          onChange={(event) => onRoleChange(event.target.value as AccountRole)}
+        >
+          {ACCOUNT_ROLES.map((value) => (
+            <NativeSelectOption key={value} value={value}>
+              {ACCOUNT_ROLE_NAMES[value]}
+            </NativeSelectOption>
+          ))}
+        </NativeSelect>
+      ) : (
+        <span className="rounded-full bg-secondary px-2.5 py-0.5 text-xs font-medium text-secondary-foreground">
+          {ACCOUNT_ROLE_NAMES[role]}
+        </span>
+      )}
+      {canManage && !isSelf && (
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label={`Remove ${label}`}
+          title="Remove"
+          disabled={disabled}
+          onClick={onRemove}
+        >
+          <UserMinus aria-hidden="true" />
+        </Button>
+      )}
     </li>
   )
 }
 
-/** The members of an account. Each member can read the list. An owner also gets the form. */
+/** The list of the members. An owner also gets the form, and the controls of each member. */
+function MemberList({
+  account,
+  user,
+  members,
+}: {
+  account: AccountPublic
+  user: UserPublic
+  members: AccountMemberPublic[]
+}) {
+  const queryClient = useQueryClient()
+  const membersKey = accountsListMembersQueryKey({ path: { account_id: account.id } })
+
+  const update = useMutation({
+    ...accountsUpdateMemberMutation(),
+    // Load the members again, and wait for them. So the row shows the role that the
+    // backend has.
+    onSuccess: async (_member, { path }) => {
+      const loads = [queryClient.invalidateQueries({ queryKey: membersKey })]
+      // The list of the accounts shows the role of the person who looks.
+      if (path.user_id === user.id) {
+        loads.push(queryClient.invalidateQueries({ queryKey: accountsListAllQueryKey() }))
+      }
+      await Promise.all(loads)
+    },
+  })
+  const remove = useMutation({
+    ...accountsRemoveMemberMutation(),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: membersKey }),
+  })
+
+  // The list has the current role of the person. The account of the parent can be old,
+  // for example after the person took a lower role.
+  const ownRole = members.find((member) => member.user_id === user.id)?.role ?? account.role
+  // The backend lets only an owner add, change and remove a member. So the other roles
+  // see no form and no controls.
+  const isOwner = ownRole === 'owner'
+  // One change at a time. The second one waits for the answer to the first.
+  const busy = update.isPending || remove.isPending
+  const failure = update.isError ? update.error : remove.isError ? remove.error : undefined
+
+  /** Give the role that the row of a member shows. */
+  function shownRole(member: AccountMemberPublic): AccountRole {
+    // While the backend saves a change, the row shows the new role.
+    const saving = update.isPending && update.variables.path.user_id === member.user_id
+    return saving ? update.variables.body.role : member.role
+  }
+
+  return (
+    <>
+      {isOwner && <AddMemberForm account={account} />}
+      <section aria-labelledby="members-title" className="flex flex-col">
+        <h3 id="members-title" className="text-sm font-medium">
+          Members
+        </h3>
+        <ul aria-labelledby="members-title" className="divide-y">
+          {members.map((member) => {
+            const path = { account_id: account.id, user_id: member.user_id }
+            return (
+              <MemberItem
+                key={member.user_id}
+                member={member}
+                role={shownRole(member)}
+                isSelf={member.user_id === user.id}
+                canManage={isOwner}
+                disabled={busy}
+                onRoleChange={(role) => {
+                  // The message of an earlier failure is not true for this change.
+                  remove.reset()
+                  update.mutate({ path, body: { role } })
+                }}
+                onRemove={() => {
+                  update.reset()
+                  remove.mutate({ path })
+                }}
+              />
+            )
+          })}
+        </ul>
+        {failure !== undefined && (
+          <p role="alert" className="text-destructive">
+            {saveFailureText(failure)}
+          </p>
+        )}
+      </section>
+    </>
+  )
+}
+
+/** The members of an account, from the backend. Each member can read the list. */
 function Members({ account, user }: { account: AccountPublic; user: UserPublic }) {
   const {
     data: members,
@@ -156,28 +300,7 @@ function Members({ account, user }: { account: AccountPublic; user: UserPublic }
       </div>
     )
   }
-
-  // The list has the current role of the person. The account of the parent can be old,
-  // for example after a different owner changed the role.
-  const ownRole = members.find((member) => member.user_id === user.id)?.role ?? account.role
-  // The backend lets only an owner add a member. So the other roles see no form.
-  const isOwner = ownRole === 'owner'
-
-  return (
-    <>
-      {isOwner && <AddMemberForm account={account} />}
-      <section aria-labelledby="members-title" className="flex flex-col">
-        <h3 id="members-title" className="text-sm font-medium">
-          Members
-        </h3>
-        <ul aria-labelledby="members-title" className="divide-y">
-          {members.map((member) => (
-            <MemberItem key={member.user_id} member={member} isSelf={member.user_id === user.id} />
-          ))}
-        </ul>
-      </section>
-    </>
-  )
+  return <MemberList account={account} user={user} members={members} />
 }
 
 /**
@@ -203,7 +326,7 @@ export function ShareAccountDialog({
         <DialogHeader>
           <DialogTitle>Share {account.name}</DialogTitle>
           <DialogDescription>
-            The members can use the account. Only an owner can add a member.
+            The members can use the account. Only an owner can add, change or remove a member.
           </DialogDescription>
         </DialogHeader>
         <Members account={account} user={user} />
