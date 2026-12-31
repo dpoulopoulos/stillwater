@@ -17,24 +17,8 @@ import {
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
-import { ACCOUNT_TYPE_NAMES } from '@/lib/account-names'
-import { ApiError } from '@/lib/api-error'
-
-/** The types in the order of the form. The most usual one is first. */
-const TYPES: AccountType[] = ['current', 'savings', 'cash', 'credit_card']
-
-/** The backend refuses a longer name. */
-const NAME_MAX_LENGTH = 100
-
-/** Make the text for a save that failed. */
-function saveFailureText(error: unknown): string {
-  // The backend refused the values, and its message tells the reason.
-  if (error instanceof ApiError && error.status !== undefined && error.status < 500) {
-    return error.message
-  }
-  // No answer came, or the backend failed. The message of such an error is not for a person.
-  return 'The server does not answer. Try again in a moment.'
-}
+import { ACCOUNT_NAME_MAX_LENGTH, ACCOUNT_TYPE_NAMES, ACCOUNT_TYPES } from '@/lib/account-names'
+import { saveFailureText } from '@/lib/api-error'
 
 /** The form that makes an account. It calls `onSaved` after the list has the new account. */
 function AddAccountForm({ onSaved }: { onSaved: () => void }) {
@@ -79,7 +63,7 @@ function AddAccountForm({ onSaved }: { onSaved: () => void }) {
           value={name}
           onChange={(event) => setName(event.target.value)}
           placeholder="For example, Everyday"
-          maxLength={NAME_MAX_LENGTH}
+          maxLength={ACCOUNT_NAME_MAX_LENGTH}
           autoComplete="off"
           required
           autoFocus
@@ -93,7 +77,7 @@ function AddAccountForm({ onSaved }: { onSaved: () => void }) {
           value={type}
           onChange={(event) => setType(event.target.value as AccountType)}
         >
-          {TYPES.map((value) => (
+          {ACCOUNT_TYPES.map((value) => (
             <NativeSelectOption key={value} value={value}>
               {ACCOUNT_TYPE_NAMES[value]}
             </NativeSelectOption>

@@ -28,6 +28,19 @@ export function failureText(error: ApiError): string {
   return error.message
 }
 
+/**
+ * Make the text that a form shows to the person for a change that failed. The API client
+ * gives no type to the error of a change, so this function accepts each value.
+ */
+export function saveFailureText(error: unknown): string {
+  // The backend refused the change, and its message tells the reason.
+  if (error instanceof ApiError && error.status !== undefined && error.status < 500) {
+    return error.message
+  }
+  // No answer came, or the backend failed. The message of such an error is not for a person.
+  return 'The server does not answer. Try again in a moment.'
+}
+
 // TanStack Query gives this type to the error of each query. The query options of the API
 // client throw on a failure, so the rule below makes the type true.
 declare module '@tanstack/react-query' {
