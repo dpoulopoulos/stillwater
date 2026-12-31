@@ -5,7 +5,7 @@ from fastapi import FastAPI, Request, status
 from fastapi.responses import JSONResponse
 from starlette.types import ExceptionHandler
 
-from app.exceptions import ConflictError, NotFoundError, ServiceError, ValidationError
+from app.exceptions import ConflictError, EmailNotVerifiedError, NotFoundError, ServiceError, ValidationError
 
 # A map tells the HTTP status of each error class.
 type ExceptionMappings = Mapping[type[ServiceError], int]
@@ -27,6 +27,14 @@ def base_exception_mappings() -> dict[type[ServiceError], int]:
         NotFoundError: status.HTTP_404_NOT_FOUND,
         ValidationError: status.HTTP_422_UNPROCESSABLE_CONTENT,
         ConflictError: status.HTTP_409_CONFLICT,
+    }
+
+
+def user_exception_mappings() -> dict[type[ServiceError], int]:
+    """Give the status of each error of the users."""
+    return {
+        # The app knows who the person is, but does not let them in.
+        EmailNotVerifiedError: status.HTTP_403_FORBIDDEN,
     }
 
 
