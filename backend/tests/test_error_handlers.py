@@ -1,0 +1,57 @@
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from app.api.error_handlers import add_error_handlers, base_exception_mappings
+from app.exceptions import ConflictError, NotFoundError, ServiceError, ValidationError
+
+
+@pytest.mark.parametrize(
+    ("path", "status_code", "message"),
+    [
+        ("/not-found", 404, "The thing is not there."),
+        ("/validation", 422, "The input breaks a rule."),
+        ("/conflict", 409, "The thing is already there."),
+    ],
+)
+def test_a_base_error_gives_its_status_and_its_message(
+    error_app: FastAPI, path: str, status_code: int, message: str
+) -> None:
+    response = TestClient(error_app).get(path)
+
+    assert response.status_code == status_code
+    assert response.json() == {"detail": message}
+
+
+def test_base_errors_map_to_their_statuses() -> None:
+    assert base_exception_mappings() == {NotFoundError: 404, ValidationError: 422, ConflictError: 409}
+
+
+def test_a_child_of_a_base_error_gives_the_status_of_its_parent(error_app: FastAPI) -> None:
+    class NoteNotFoundError(NotFoundError):
+        pass
+
+    @error_app.get("/note-not-found", tags=["test"])
+    def note_not_found() -> None:
+        raise NoteNotFoundError("The note is not there.")
+
+    response = TestClient(error_app).get("/note-not-found")
+
+    assert response.status_code == 404
+    assert response.json() == {"detail": "The note is not there."}
+
+
+def test_a_new_error_needs_only_a_new_map_entry(error_app: FastAPI) -> None:
+    class NoteLockedError(ServiceError):
+        pass
+
+    add_error_handlers(error_app, [{NoteLockedError: 423}])
+
+    @error_app.get("/note-locked", tags=["test"])
+    def note_locked() -> None:
+        raise NoteLockedError("The note is locked.")
+
+    response = TestClient(error_app).get("/note-locked")
+
+    assert response.status_code == 423
+    assert response.json() == {"detail": "The note is locked."}

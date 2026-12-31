@@ -1,0 +1,38 @@
+from collections.abc import Awaitable, Callable, Iterable, Mapping
+from typing import cast
+
+from fastapi import FastAPI, Request, status
+from fastapi.responses import JSONResponse
+from starlette.types import ExceptionHandler
+
+from app.exceptions import ConflictError, NotFoundError, ServiceError, ValidationError
+
+# A map tells the HTTP status of each error class.
+type ExceptionMappings = Mapping[type[ServiceError], int]
+
+
+def create_error_handler(status_code: int) -> Callable[[Request, ServiceError], Awaitable[JSONResponse]]:
+    """Make a handler that turns an error into an answer with the given status."""
+
+    async def handler(_: Request, error: ServiceError) -> JSONResponse:
+        # The same shape as the errors of FastAPI, so a client reads each error the same way.
+        return JSONResponse(status_code=status_code, content={"detail": error.message})
+
+    return handler
+
+
+def base_exception_mappings() -> dict[type[ServiceError], int]:
+    """Give the status of each base error. A child of a base error gets the status of its parent."""
+    return {
+        NotFoundError: status.HTTP_404_NOT_FOUND,
+        ValidationError: status.HTTP_422_UNPROCESSABLE_CONTENT,
+        ConflictError: status.HTTP_409_CONFLICT,
+    }
+
+
+def add_error_handlers(app: FastAPI, mappings: Iterable[ExceptionMappings]) -> None:
+    """Register one handler for each entry of each map."""
+    for mapping in mappings:
+        for error_class, status_code in mapping.items():
+            # Starlette types a handler for `Exception`. This one gets only the class of its entry.
+            app.add_exception_handler(error_class, cast(ExceptionHandler, create_error_handler(status_code)))

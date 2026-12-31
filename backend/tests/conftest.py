@@ -8,7 +8,7 @@ import httpx2
 import pytest
 from alembic import command
 from alembic.config import Config
-from fastapi import Depends
+from fastapi import Depends, FastAPI
 from fastapi.testclient import TestClient
 from fastgate import Provider, User, current_user
 from sqlalchemy import CheckConstraint, Table, UniqueConstraint, make_url, text
@@ -27,6 +27,7 @@ os.environ["GOOGLE_REDIRECT_URI"] = "http://localhost:8000/api/auth/google/callb
 
 from app import database
 from app.auth import google_config
+from app.exceptions import ConflictError, NotFoundError, ValidationError
 from app.main import app, create_app
 from app.settings import get_database_settings, get_settings
 from tests.fake_google import FakeGoogle
@@ -160,6 +161,30 @@ def sign_in(browser: TestClient, google: FakeGoogle) -> Callable[[], httpx2.Resp
         return browser.get(f"{back_to_the_app.path}?{back_to_the_app.query}")
 
     return do_sign_in
+
+
+@pytest.fixture
+def error_app() -> FastAPI:
+    """Give a test an app with one more route for each base error. Each route raises its error.
+
+    Use a client without `with`. Then the app does not start, so the test needs no database.
+    """
+    test_app = create_app()
+
+    # The app makes the operation ID from the tag, so each route needs one.
+    @test_app.get("/not-found", tags=["test"])
+    def not_found() -> None:
+        raise NotFoundError("The thing is not there.")
+
+    @test_app.get("/validation", tags=["test"])
+    def validation() -> None:
+        raise ValidationError("The input breaks a rule.")
+
+    @test_app.get("/conflict", tags=["test"])
+    def conflict() -> None:
+        raise ConflictError("The thing is already there.")
+
+    return test_app
 
 
 @pytest.fixture
