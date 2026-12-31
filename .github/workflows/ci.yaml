@@ -15,8 +15,8 @@ concurrency:
 permissions:
   contents: read
 
-# The ruleset of main requires the two jobs by name. If you rename a job,
-# change the ruleset too.
+# The ruleset of main requires the jobs by name. If you rename a job, change
+# the ruleset too.
 jobs:
   backend:
     runs-on: ubuntu-latest
@@ -102,3 +102,56 @@ jobs:
 
       - name: Build
         run: pnpm build
+
+  # The schema and the client of the frontend are generated files in Git. This
+  # job makes them again and fails if the result is not the same.
+  api-client:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v7
+
+      # A script of the backend writes the schema, so the job needs uv. It
+      # needs no database and no `.env` file.
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v10.4.2
+        with:
+          version-file: backend/pyproject.toml
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+
+      - name: Install the backend dependencies
+        working-directory: backend
+        run: uv sync --locked
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v6
+        with:
+          package_json_file: frontend/package.json
+
+      - name: Set up Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+
+      - name: Install the frontend dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Make the schema and the client again
+        run: pnpm generate:api
+
+      # `git status` shows a changed file, a deleted file, and a new file that
+      # Git does not track. `git diff` alone does not show a new file.
+      - name: Check that the committed files are current
+        run: |
+          changes="$(git status --porcelain -- openapi.json src/api)"
+          if [ -n "$changes" ]; then
+            echo "$changes"
+            git diff -- openapi.json src/api
+            echo "::error::The schema or the API client is not current. Run 'pnpm generate:api' in the frontend folder and commit the result."
+            exit 1
+          fi
