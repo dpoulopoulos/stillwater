@@ -246,7 +246,7 @@ test('the dialog shows a new member with the selected role, with no reload of th
   await addMember('grace@example.com', 'Writer')
 
   const row = await findMember('grace@example.com')
-  expect(within(row).getByText('Writer')).toBeInTheDocument()
+  expect(within(row).getByRole('combobox')).toHaveValue('writer')
   // The dialog stays open, and the form is ready for the next person.
   expect(onOpenChange).not.toHaveBeenCalled()
   expect(screen.getByRole('textbox', { name: 'Email' })).toHaveValue('')
@@ -295,4 +295,190 @@ test('the form sends no request without an email', async () => {
 
   expect(screen.getByRole('textbox', { name: 'Email' })).toBeInvalid()
   expect(backend).toHaveBeenCalledTimes(1)
+})
+
+const GRACE_PATH = `${MEMBERS_PATH}/${grace.user_id}`
+const ADA_PATH = `${MEMBERS_PATH}/${ada.id}`
+
+test('an owner sees a control with the role of each member', async () => {
+  stubRoutes({ [`GET ${MEMBERS_PATH}`]: { body: [adaMember, grace] } })
+
+  renderDialog()
+
+  await screen.findByRole('list', { name: 'Members' })
+  expect(screen.getByRole('combobox', { name: 'Role of grace@example.com' })).toHaveValue('reader')
+  // An owner can also change their own role.
+  expect(screen.getByRole('combobox', { name: 'Role of Ada Lovelace' })).toHaveValue('owner')
+})
+
+test('an owner sees a control that removes each other member', async () => {
+  stubRoutes({ [`GET ${MEMBERS_PATH}`]: { body: [adaMember, grace] } })
+
+  renderDialog()
+
+  await screen.findByRole('list', { name: 'Members' })
+  expect(screen.getByRole('button', { name: 'Remove grace@example.com' })).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Remove Ada Lovelace' })).not.toBeInTheDocument()
+})
+
+test.each(['writer', 'reader'] as const)('a %s sees no controls for the members', async (role) => {
+  stubRoutes({ [`GET ${MEMBERS_PATH}`]: { body: [{ ...adaMember, role }, grace, hedy] } })
+
+  renderDialog({ ...everyday, role })
+
+  await screen.findByRole('list', { name: 'Members' })
+  expect(screen.queryByRole('combobox')).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: /^Remove/ })).not.toBeInTheDocument()
+})
+
+test('a change of a role goes to the backend', async () => {
+  const backend = stubRoutes({
+    [`GET ${MEMBERS_PATH}`]: { body: [adaMember, grace] },
+    [`PATCH ${GRACE_PATH}`]: { body: { ...grace, role: 'writer' } },
+  })
+  renderDialog()
+
+  await userEvent.selectOptions(
+    await screen.findByRole('combobox', { name: 'Role of grace@example.com' }),
+    'Writer',
+  )
+
+  const request = backend.mock.calls[1][0]
+  expect(request.method).toBe('PATCH')
+  expect(new URL(request.url).pathname).toBe(GRACE_PATH)
+  expect(await request.json()).toEqual({ role: 'writer' })
+})
+
+test('the dialog shows the new role after a change, with no reload of the page', async () => {
+  // The backend keeps the members, as the real one does.
+  let saved = [adaMember, grace]
+  const backend = stubRoutes({
+    [`GET ${MEMBERS_PATH}`]: () => ({ body: saved }),
+    [`PATCH ${GRACE_PATH}`]: () => {
+      saved = [adaMember, { ...grace, role: 'owner' }]
+      return { body: saved[1] }
+    },
+  })
+  renderDialog()
+
+  const role = await screen.findByRole('combobox', { name: 'Role of grace@example.com' })
+  await userEvent.selectOptions(role, 'Owner')
+
+  await vi.waitFor(() =>
+    expect(backend.mock.calls.map(([request]) => request.method)).toEqual(['GET', 'PATCH', 'GET']),
+  )
+  expect(screen.getByRole('combobox', { name: 'Role of grace@example.com' })).toHaveValue('owner')
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+})
+
+test('the dialog shows the message of the backend when a change takes the last owner', async () => {
+  const detail = 'An account must have one owner or more. Make a different member an owner first.'
+  stubRoutes({
+    [`GET ${MEMBERS_PATH}`]: { body: [adaMember, grace] },
+    [`PATCH ${ADA_PATH}`]: { body: { detail }, status: 409 },
+  })
+  renderDialog()
+
+  await userEvent.selectOptions(
+    await screen.findByRole('combobox', { name: 'Role of Ada Lovelace' }),
+    'Reader',
+  )
+
+  expect(await screen.findByRole('alert')).toHaveTextContent(detail)
+  // The role did not change.
+  expect(screen.getByRole('combobox', { name: 'Role of Ada Lovelace' })).toHaveValue('owner')
+  expect(screen.getByRole('combobox', { name: 'Role of Ada Lovelace' })).toBeEnabled()
+})
+
+test('an owner who takes a lower role loses the form and the controls', async () => {
+  let saved = [adaMember, hedy]
+  stubRoutes({
+    [`GET ${MEMBERS_PATH}`]: () => ({ body: saved }),
+    [`PATCH ${ADA_PATH}`]: () => {
+      saved = [{ ...adaMember, role: 'reader' }, hedy]
+      return { body: saved[0] }
+    },
+  })
+  renderDialog()
+
+  await userEvent.selectOptions(
+    await screen.findByRole('combobox', { name: 'Role of Ada Lovelace' }),
+    'Reader',
+  )
+
+  await vi.waitFor(() => expect(screen.queryByRole('combobox')).not.toBeInTheDocument())
+  expect(screen.queryByRole('textbox', { name: 'Email' })).not.toBeInTheDocument()
+  expect(within(await findMember('Ada Lovelace')).getByText('Reader')).toBeInTheDocument()
+})
+
+test('a removal of a member goes to the backend', async () => {
+  const backend = stubRoutes({
+    [`GET ${MEMBERS_PATH}`]: { body: [adaMember, grace] },
+    // The real backend answers 204 with no body.
+    [`DELETE ${GRACE_PATH}`]: { status: 204 },
+  })
+  renderDialog()
+
+  await userEvent.click(await screen.findByRole('button', { name: 'Remove grace@example.com' }))
+
+  const request = backend.mock.calls[1][0]
+  expect(request.method).toBe('DELETE')
+  expect(new URL(request.url).pathname).toBe(GRACE_PATH)
+})
+
+test('the dialog does not show a member after a removal, with no reload of the page', async () => {
+  let saved = [adaMember, grace]
+  const backend = stubRoutes({
+    [`GET ${MEMBERS_PATH}`]: () => ({ body: saved }),
+    [`DELETE ${GRACE_PATH}`]: () => {
+      saved = [adaMember]
+      return { status: 204 }
+    },
+  })
+  const onOpenChange = renderDialog()
+
+  await userEvent.click(await screen.findByRole('button', { name: 'Remove grace@example.com' }))
+
+  const list = screen.getByRole('list', { name: 'Members' })
+  await vi.waitFor(() =>
+    expect(within(list).queryByText('grace@example.com')).not.toBeInTheDocument(),
+  )
+  expect(within(list).getByText('Ada Lovelace')).toBeInTheDocument()
+  expect(onOpenChange).not.toHaveBeenCalled()
+  expect(backend.mock.calls.map(([request]) => request.method)).toEqual(['GET', 'DELETE', 'GET'])
+})
+
+test('the dialog shows the message of the backend when it refuses a removal', async () => {
+  stubRoutes({
+    [`GET ${MEMBERS_PATH}`]: { body: [adaMember, grace] },
+    [`DELETE ${GRACE_PATH}`]: {
+      body: { detail: 'The account has no member with this ID.' },
+      status: 404,
+    },
+  })
+  renderDialog()
+
+  await userEvent.click(await screen.findByRole('button', { name: 'Remove grace@example.com' }))
+
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'The account has no member with this ID.',
+  )
+  expect(screen.getByRole('button', { name: 'Remove grace@example.com' })).toBeEnabled()
+})
+
+test('the dialog shows an error message when the backend fails for a member', async () => {
+  stubRoutes({
+    [`GET ${MEMBERS_PATH}`]: { body: [adaMember, grace] },
+    [`PATCH ${GRACE_PATH}`]: { body: { detail: 'Internal Server Error' }, status: 500 },
+  })
+  renderDialog()
+
+  await userEvent.selectOptions(
+    await screen.findByRole('combobox', { name: 'Role of grace@example.com' }),
+    'Writer',
+  )
+
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'The server does not answer. Try again in a moment.',
+  )
 })
