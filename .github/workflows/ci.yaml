@@ -172,3 +172,19 @@ jobs:
 
       - name: Build the development image
         run: docker build --tag ${{ matrix.app }}-dev --file ${{ matrix.app }}/Dockerfile.dev ${{ matrix.app }}
+
+      # uv downloads a different Python when the image does not have the version
+      # in backend/.python-version. The build passes, but the app does not run on
+      # the Python of the image.
+      - name: Check that the app uses the Python of the image
+        if: matrix.app == 'backend'
+        run: |
+          docker run --rm backend-dev sh -c '
+            image="$(python --version)"
+            app="$("$UV_PROJECT_ENVIRONMENT/bin/python" --version)"
+            echo "Image: $image. App: $app."
+            if [ "$image" != "$app" ]; then
+              echo "::error::The app does not use the Python of the image. Make backend/.python-version and backend/Dockerfile.dev the same."
+              exit 1
+            fi
+          '
