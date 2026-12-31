@@ -165,3 +165,55 @@ test('the list shows a new account after a save, with no reload of the page', as
   // The list asked the backend again after the save: two reads, and one save between them.
   expect(backend.mock.calls.map(([request]) => request.method)).toEqual(['GET', 'POST', 'GET'])
 })
+
+test('an owner sees the action that changes an account', async () => {
+  stubRoutes({ 'GET /api/v1/accounts': { body: [everyday] } })
+  renderWithQueryClient(<AccountList />)
+  await screen.findByRole('list', { name: 'Accounts' })
+
+  await userEvent.click(screen.getByRole('button', { name: 'Edit Everyday' }))
+
+  const dialog = screen.getByRole('dialog', { name: 'Edit the account' })
+  expect(within(dialog).getByRole('textbox', { name: 'Name' })).toHaveValue('Everyday')
+})
+
+test.each(['writer', 'reader'] as const)(
+  'a %s does not see the action that changes an account',
+  async (role) => {
+    stubRoutes({ 'GET /api/v1/accounts': { body: [everyday, { ...card, role }] } })
+
+    renderWithQueryClient(<AccountList />)
+
+    await screen.findByRole('list', { name: 'Accounts' })
+    // The person owns the first account, and not the second.
+    expect(screen.getByRole('button', { name: 'Edit Everyday' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Edit Travel card' })).not.toBeInTheDocument()
+  },
+)
+
+test('the list shows the new name after a change, with no reload of the page', async () => {
+  // The backend keeps the account, as the real one does.
+  let saved = everyday
+  const backend = stubRoutes({
+    'GET /api/v1/accounts': () => ({ body: [saved] }),
+    [`PATCH /api/v1/accounts/${everyday.id}`]: () => {
+      saved = { ...everyday, name: 'Rainy day' }
+      return { body: saved }
+    },
+  })
+  renderWithQueryClient(<AccountList />)
+  await screen.findByRole('list', { name: 'Accounts' })
+
+  await userEvent.click(screen.getByRole('button', { name: 'Edit Everyday' }))
+  const name = screen.getByRole('textbox', { name: 'Name' })
+  await userEvent.clear(name)
+  await userEvent.type(name, 'Rainy day')
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+
+  const list = screen.getByRole('list', { name: 'Accounts' })
+  expect(await within(list).findByText('Rainy day')).toBeInTheDocument()
+  expect(within(list).queryByText('Everyday')).not.toBeInTheDocument()
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  // The list asked the backend again after the change.
+  expect(backend.mock.calls.map(([request]) => request.method)).toEqual(['GET', 'PATCH', 'GET'])
+})
