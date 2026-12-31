@@ -12,7 +12,7 @@ from fastapi import Depends
 from fastapi.testclient import TestClient
 from fastgate import Provider, User, current_user
 from sqlalchemy import CheckConstraint, Table, UniqueConstraint, make_url
-from sqlmodel import Field, SQLModel
+from sqlmodel import Field, Session, SQLModel
 
 # The app reads its settings when Python imports it, so the values must be there first.
 # Without a DATABASE_URL, the tests use the database that `docker compose up db` starts.
@@ -60,6 +60,17 @@ def fresh_caches() -> Iterator[None]:
     get_settings.cache_clear()
     get_database_settings.cache_clear()
     database.get_engine.cache_clear()
+
+
+@pytest.fixture
+def session() -> Iterator[Session]:
+    """Give a test a database session, and undo the changes of the test at the end."""
+    with database.get_engine().connect() as connection:
+        transaction = connection.begin()
+        # A commit or a rollback in the test stays inside this transaction.
+        with Session(connection, join_transaction_mode="create_savepoint") as test_session:
+            yield test_session
+        transaction.rollback()
 
 
 @pytest.fixture
