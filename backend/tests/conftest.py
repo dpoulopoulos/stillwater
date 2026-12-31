@@ -15,8 +15,8 @@ from alembic.config import Config
 from fastapi import BackgroundTasks, Depends, FastAPI
 from fastapi.testclient import TestClient
 from fastgate import Provider, User, current_user
-from sqlalchemy import CheckConstraint, Table, UniqueConstraint, make_url, text
-from sqlmodel import Field, Session, SQLModel
+from sqlalchemy import CheckConstraint, Table, UniqueConstraint, delete, make_url, text
+from sqlmodel import Field, Session, SQLModel, col
 
 # The app reads its settings when Python imports it, so the values must be there first.
 # Without a DATABASE_URL, the tests use the database that `docker compose up db` starts.
@@ -206,6 +206,33 @@ def account(session: Session) -> Account:
     session.add(everyday)
     session.flush()
     return everyday
+
+
+@pytest.fixture
+def two_owners() -> Iterator[tuple[uuid.UUID, uuid.UUID, uuid.UUID]]:
+    """Put an account with two owners in the database, and give the ID of the account and of each owner.
+
+    The rows are final, so each connection can see them. Use it for a test with two connections: the
+    `session` fixture shows its rows to one connection only. This removes the rows after the test.
+    """
+    with Session(database.get_engine()) as setup:
+        # Each run makes new values, so a row that a failed run left does not break the unique rules.
+        owners = [
+            StoredUser(issuer="https://parallel.example.com", subject=str(uuid.uuid4()), email=f"{uuid.uuid4()}@x.io")
+            for _ in range(2)
+        ]
+        joint = Account(name="Joint", type=AccountType.CURRENT, currency="EUR")
+        setup.add_all([*owners, joint])
+        setup.flush()
+        setup.add_all(AccountMember(account_id=joint.id, user_id=owner.id, role=AccountRole.OWNER) for owner in owners)
+        setup.commit()
+        account_id, first_id, second_id = joint.id, owners[0].id, owners[1].id
+    yield account_id, first_id, second_id
+    with Session(database.get_engine()) as cleanup:
+        # The member rows go with the account.
+        cleanup.execute(delete(Account).where(col(Account.id) == account_id))
+        cleanup.execute(delete(StoredUser).where(col(StoredUser.id).in_([first_id, second_id])))
+        cleanup.commit()
 
 
 @pytest.fixture
