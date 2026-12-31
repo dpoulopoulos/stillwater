@@ -1,7 +1,7 @@
 import { render, screen } from '@testing-library/react'
 import { expect, test } from 'vitest'
 
-import App from './App'
+import App from '@/App'
 
 test('the page shows the name of the app', () => {
   render(<App />)
