@@ -1,3 +1,5 @@
+import uuid
+
 from pydantic import BaseModel
 from sqlalchemy import UniqueConstraint
 from sqlmodel import SQLModel
@@ -26,8 +28,9 @@ class User(SQLModel, PrimaryKeyMixin, CreatedAtMixin, table=True):
 class UserPublic(BaseModel):
     """What a client learns about a user.
 
-    Google does not always send a value, so each field can be empty.
+    Google does not always send a name, so the name can be empty.
     """
 
-    email: str | None
+    id: uuid.UUID
+    email: str
     name: str | None

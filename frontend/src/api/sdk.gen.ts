@@ -28,6 +28,8 @@ export const healthCheck = <ThrowOnError extends boolean = false>(options?: Opti
 /**
  * Me
  *
- * Return the signed-in user. The answer is 401 when nobody is signed in.
+ * Return the signed-in user, as the database has it.
+ *
+ * The answer is 401 when nobody is signed in, and 403 when the sign-in gave no verified email address.
  */
 export const usersMe = <ThrowOnError extends boolean = false>(options?: Options<UsersMeData, ThrowOnError>): RequestResult<UsersMeResponses, UsersMeErrors, ThrowOnError> => (options?.client ?? client).get<UsersMeResponses, UsersMeErrors, ThrowOnError>({ url: '/api/v1/me', ...options });
