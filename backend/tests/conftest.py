@@ -1,5 +1,7 @@
 import os
+import smtplib
 from collections.abc import Callable, Iterator
+from email.message import EmailMessage
 from pathlib import Path
 from typing import Annotated
 from urllib.parse import urlsplit
@@ -34,6 +36,7 @@ from app.exceptions import ConflictError, NotFoundError, ValidationError
 from app.main import app, create_app
 from app.settings import get_database_settings, get_settings
 from tests.fake_google import FakeGoogle
+from tests.fake_smtp import FakeSmtp
 from tests.silent_proxy import SilentProxy
 
 BACKEND_FOLDER = Path(__file__).parent.parent
@@ -188,6 +191,25 @@ def error_app() -> FastAPI:
         raise ConflictError("The thing is already there.")
 
     return test_app
+
+
+@pytest.fixture
+def smtp(monkeypatch: pytest.MonkeyPatch) -> FakeSmtp:
+    """Give a test a fake mail server in the place of the SMTP client, so the test opens no connection."""
+    fake_smtp = FakeSmtp()
+    monkeypatch.setattr(smtplib, "SMTP", fake_smtp.connect)
+    return fake_smtp
+
+
+@pytest.fixture
+def message() -> EmailMessage:
+    """Give a test a complete message, which a sender can take."""
+    email = EmailMessage()
+    email["From"] = "stillwater@example.com"
+    email["To"] = "ada@example.com"
+    email["Subject"] = "A subject"
+    email.set_content("A text.")
+    return email
 
 
 @pytest.fixture
