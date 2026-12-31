@@ -18,10 +18,12 @@ class AccountAction(StrEnum):
     DELETE_ACCOUNT = "delete_account"
     # Add a member, remove a member, or change the role of a member.
     MANAGE_MEMBERS = "manage_members"
+    # Remove yourself from the account.
+    LEAVE_ACCOUNT = "leave_account"
 
 
 # Each role has all the rights of the role before it, and some more.
-_READER_ACTIONS = frozenset({AccountAction.READ})
+_READER_ACTIONS = frozenset({AccountAction.READ, AccountAction.LEAVE_ACCOUNT})
 _WRITER_ACTIONS = _READER_ACTIONS | {AccountAction.WRITE}
 _OWNER_ACTIONS = _WRITER_ACTIONS | {
     AccountAction.CHANGE_ACCOUNT,
