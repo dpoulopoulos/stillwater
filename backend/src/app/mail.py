@@ -35,8 +35,12 @@ def send_by_smtp(message: EmailMessage) -> None:
 sender: Sender = send_by_smtp
 
 
-def send_email(to: str, subject: str, text: str) -> None:
+def send_email(to: str, subject: str, text: str, html: str | None = None) -> None:
     """Send an email with a subject and a plain text to one address.
+
+    With `html`, the email has two parts that say the same. An email client shows the HTML, or the
+    text when it cannot show HTML. This does not change the HTML, so the caller must escape each
+    value that comes from a person.
 
     This raises a `ValueError` when `to` is not one email address, or when the subject has a second
     line. It raises an `OSError` when the mail server does not accept the message.
@@ -59,4 +63,7 @@ def send_email(to: str, subject: str, text: str) -> None:
     message["Date"] = localtime()
     message["Message-ID"] = make_msgid(domain=settings.email_from.rpartition("@")[2])
     message.set_content(text)
+    if html is not None:
+        # An email client prefers the last part that it can show, so the HTML comes after the text.
+        message.add_alternative(html, subtype="html")
     sender(message)
