@@ -1,4 +1,4 @@
-# Starts the app for development: Postgres, the backend and the frontend.
+# Starts the app for development: Postgres, a mail catcher, the backend and the frontend.
 # A change in the code shows in the running app, with no restart of Docker.
 # Do not use this file for production. The database password is a development value.
 name: stillwater
@@ -19,6 +19,19 @@ services:
       interval: 5s
       timeout: 5s
       retries: 10
+
+  # Catches each email from the app and shows it on a web page. It sends nothing to the outside.
+  mailpit:
+    image: axllent/mailpit:v1.35
+    environment:
+      # Accept each user name and password, also without TLS. Thus the app needs no real account.
+      MP_SMTP_AUTH_ACCEPT_ANY: "true"
+      MP_SMTP_AUTH_ALLOW_INSECURE: "true"
+    ports:
+      # SMTP. In a container, the address is mailpit:1025.
+      - "127.0.0.1:1025:1025"
+      # The web page.
+      - "127.0.0.1:8025:8025"
 
   backend:
     build:
