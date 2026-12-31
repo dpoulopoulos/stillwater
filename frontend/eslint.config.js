@@ -19,4 +19,13 @@ export default defineConfig([
       globals: globals.browser,
     },
   },
+  {
+    // The shadcn CLI writes the components in ui/, and `shadcn add` writes them again.
+    // So a fix in these files does not stay. A component file there also exports its
+    // variants, and the fast refresh rule does not permit that.
+    files: ['src/components/ui/**/*.{ts,tsx}'],
+    rules: {
+      'react-refresh/only-export-components': 'off',
+    },
+  },
 ])
