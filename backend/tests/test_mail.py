@@ -5,7 +5,7 @@ from email.message import EmailMessage
 import pytest
 
 from app import mail
-from tests.email_parts import html_of, text_of
+from tests.email_parts import html_of, images_of, text_of
 from tests.fake_smtp import FakeSmtp
 
 # Python reads this line before the fake sender of the tests replaces the real one.
@@ -151,6 +151,29 @@ def test_send_email_keeps_the_letters_that_are_not_ascii(outbox: list[EmailMessa
 
     assert outbox[0]["Subject"] == "Καλώς ήρθες"
     assert outbox[0].get_content() == "Το ποσό είναι 5 €.\n"
+
+
+def test_send_email_carries_the_images_of_the_html(outbox: list[EmailMessage]) -> None:
+    mail.send_email(
+        "ada@example.com", "A subject", "A text.", '<img src="cid:a-picture">', {"a-picture": b"\x89PNG data"}
+    )
+
+    [message] = outbox
+    assert images_of(message) == {"a-picture": b"\x89PNG data"}
+    [image] = [part for part in message.walk() if part.get_content_maintype() == "image"]
+    assert image.get_content_type() == "image/png"
+    # An email client shows the picture in the content, and not as a file to save.
+    assert image.get_content_disposition() == "inline"
+    # The text and the HTML are there as before.
+    assert text_of(message) == "A text.\n"
+    assert html_of(message) == '<img src="cid:a-picture">\n'
+
+
+def test_send_email_refuses_images_with_no_html(outbox: list[EmailMessage]) -> None:
+    with pytest.raises(ValueError, match="HTML"):
+        mail.send_email("ada@example.com", "A subject", "A text.", images={"a-picture": b"\x89PNG data"})
+
+    assert outbox == []
 
 
 def test_send_email_gives_the_message_a_date_and_an_id(

@@ -1,6 +1,6 @@
 import smtplib
 import ssl
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from email.errors import MessageError
 from email.headerregistry import Address
 from email.message import EmailMessage
@@ -35,19 +35,27 @@ def send_by_smtp(message: EmailMessage) -> None:
 sender: Sender = send_by_smtp
 
 
-def send_email(to: str, subject: str, text: str, html: str | None = None) -> None:
+def send_email(
+    to: str, subject: str, text: str, html: str | None = None, images: Mapping[str, bytes] | None = None
+) -> None:
     """Send an email with a subject and a plain text to one address.
 
     With `html`, the email has two parts that say the same. An email client shows the HTML, or the
     text when it cannot show HTML. This does not change the HTML, so the caller must escape each
     value that comes from a person.
 
-    This raises a `ValueError` when `to` is not one email address, or when the subject has a second
-    line. It raises an `OSError` when the mail server does not accept the message.
+    `images` are PNG pictures that the HTML shows. Each one has a name, and the HTML uses it as
+    `<img src="cid:name">`. The pictures go in the email, so an email client shows them with no
+    request to a server.
+
+    This raises a `ValueError` when `to` is not one email address, when the subject has a second
+    line, or when there are images and no HTML. It raises an `OSError` when the mail server does not accept the message.
 
     This waits for the mail server. In an `async` function, call it with `run_in_threadpool`, so
     the app can answer other requests in that time.
     """
+    if images and html is None:
+        raise ValueError("Only an email with HTML can show images.")
     settings = get_settings()
     try:
         # A second address, or a name in front of the address, raises here.
@@ -66,4 +74,10 @@ def send_email(to: str, subject: str, text: str, html: str | None = None) -> Non
     if html is not None:
         # An email client prefers the last part that it can show, so the HTML comes after the text.
         message.add_alternative(html, subtype="html")
+        html_part = message.get_body(("html",))
+        assert isinstance(html_part, EmailMessage)
+        for name, data in (images or {}).items():
+            # The ID is how the HTML finds the picture. "inline" tells an email client that the
+            # picture is a part of the content, and not a file for the person to save.
+            html_part.add_related(data, maintype="image", subtype="png", cid=f"<{name}>", disposition="inline")
     sender(message)
