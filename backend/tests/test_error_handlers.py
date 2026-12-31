@@ -9,6 +9,7 @@ from app.api.error_handlers import (
     user_exception_mappings,
 )
 from app.exceptions import (
+    AccountActionForbiddenError,
     AccountNotFoundError,
     ConflictError,
     EmailNotVerifiedError,
@@ -93,7 +94,7 @@ def test_a_sign_in_with_no_verified_email_gives_403_and_a_clear_message(error_ap
 
 
 def test_account_errors_map_to_their_statuses() -> None:
-    assert account_exception_mappings() == {AccountNotFoundError: 404}
+    assert account_exception_mappings() == {AccountNotFoundError: 404, AccountActionForbiddenError: 403}
 
 
 def test_an_account_that_is_not_found_gives_404_and_a_clear_message(error_app: FastAPI) -> None:
@@ -105,3 +106,14 @@ def test_an_account_that_is_not_found_gives_404_and_a_clear_message(error_app: F
 
     assert response.status_code == 404
     assert response.json() == {"detail": "There is no account with this ID."}
+
+
+def test_an_account_action_that_the_role_does_not_permit_gives_403_and_a_clear_message(error_app: FastAPI) -> None:
+    @error_app.get("/account-action-forbidden", tags=["test"])
+    def account_action_forbidden() -> None:
+        raise AccountActionForbiddenError()
+
+    response = TestClient(error_app).get("/account-action-forbidden")
+
+    assert response.status_code == 403
+    assert response.json() == {"detail": "Your role in this account does not permit this action."}

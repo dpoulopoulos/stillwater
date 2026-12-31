@@ -1,4 +1,4 @@
-from app.exceptions.base_exceptions import NotFoundError
+from app.exceptions.base_exceptions import ForbiddenError, NotFoundError
 
 
 class AccountNotFoundError(NotFoundError):
@@ -10,3 +10,13 @@ class AccountNotFoundError(NotFoundError):
 
     def __init__(self) -> None:
         super().__init__("There is no account with this ID.")
+
+
+class AccountActionForbiddenError(ForbiddenError):
+    """Tell that the person is a member of the account, but the role of the person does not permit the action.
+
+    Only a member gets this error. A person who is not a member gets `AccountNotFoundError`.
+    """
+
+    def __init__(self) -> None:
+        super().__init__("Your role in this account does not permit this action.")
