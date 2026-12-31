@@ -12,8 +12,10 @@ from app.exceptions import (
     EmailInUseError,
     EmailNotVerifiedError,
     ForbiddenError,
+    LastOwnerError,
     MemberEmailNotFoundError,
     MemberExistsError,
+    MemberNotFoundError,
     NotFoundError,
     ServiceError,
     ValidationError,
@@ -59,6 +61,8 @@ def account_exception_mappings() -> dict[type[ServiceError], int]:
         AccountActionForbiddenError: status.HTTP_403_FORBIDDEN,
         MemberEmailNotFoundError: status.HTTP_404_NOT_FOUND,
         MemberExistsError: status.HTTP_409_CONFLICT,
+        MemberNotFoundError: status.HTTP_404_NOT_FOUND,
+        LastOwnerError: status.HTTP_409_CONFLICT,
     }
 
 

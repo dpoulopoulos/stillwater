@@ -37,3 +37,21 @@ class MemberExistsError(ConflictError):
 
     def __init__(self) -> None:
         super().__init__("This person is already a member of the account.")
+
+
+class MemberNotFoundError(NotFoundError):
+    """Tell that the account has no member with this user ID.
+
+    Only a person who can do the action with a member gets this error. So a person with no right does
+    not learn who is a member.
+    """
+
+    def __init__(self) -> None:
+        super().__init__("The account has no member with this ID.")
+
+
+class LastOwnerError(ConflictError):
+    """Tell that the action takes the last owner from an account. An account always has one owner or more."""
+
+    def __init__(self) -> None:
+        super().__init__("An account must have one owner or more. Make a different member an owner first.")

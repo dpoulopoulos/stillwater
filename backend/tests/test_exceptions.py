@@ -6,8 +6,10 @@ from app.exceptions import (
     ConflictError,
     EmailInUseError,
     ForbiddenError,
+    LastOwnerError,
     MemberEmailNotFoundError,
     MemberExistsError,
+    MemberNotFoundError,
     NotFoundError,
     ServiceError,
     ValidationError,
@@ -45,3 +47,11 @@ def test_an_email_of_a_new_member_that_no_user_has_is_a_thing_that_is_not_there(
 
 def test_a_member_who_is_already_in_the_account_is_a_thing_that_is_already_there() -> None:
     assert issubclass(MemberExistsError, ConflictError)
+
+
+def test_a_member_that_is_not_found_is_a_thing_that_is_not_there() -> None:
+    assert issubclass(MemberNotFoundError, NotFoundError)
+
+
+def test_an_account_that_loses_its_last_owner_is_a_conflict() -> None:
+    assert issubclass(LastOwnerError, ConflictError)
