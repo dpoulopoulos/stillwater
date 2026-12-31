@@ -7,7 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlmodel import Session, select
 
-from app.exceptions import EmailNotVerifiedError
+from app.exceptions import EmailInUseError, EmailNotVerifiedError
 from app.models.user import User
 from app.welcome import WELCOME_SUBJECT
 from tests import fake_google
@@ -107,6 +107,26 @@ def test_me_answers_403_when_the_email_is_not_verified(
     assert response.status_code == 403
     assert response.json() == {"detail": EmailNotVerifiedError().message}
     assert users_in(session) == []
+
+
+def test_me_answers_409_when_a_different_user_has_the_email(
+    browser: TestClient, google: FakeGoogle, sign_in: Callable[[], httpx2.Response], session: Session
+) -> None:
+    sign_in()
+    first = browser.get("/api/v1/me").json()
+    browser.post("/api/auth/google/logout")
+    # The address of the first person is now the address of a different person at Google.
+    google.person.update({"sub": "google-user-2", "email": "Ada@Example.com", "name": "Ada Byron"})
+    sign_in()
+
+    response = browser.get("/api/v1/me")
+
+    assert response.status_code == 409
+    assert response.json() == {"detail": EmailInUseError().message}
+    # The second person has no row, and the row of the first person did not change.
+    assert session.exec(select(User).where(User.subject == "google-user-2")).all() == []
+    (user,) = users_in(session)
+    assert (str(user.id), user.email, user.name) == (first["id"], "ada@example.com", "Ada Lovelace")
 
 
 def test_me_answers_401_after_the_sign_out(browser: TestClient, sign_in: Callable[[], httpx2.Response]) -> None:

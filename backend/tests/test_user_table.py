@@ -68,3 +68,25 @@ def test_two_issuers_can_use_the_same_subject(session: Session, google_issuer: s
     session.flush()
 
     assert len(session.exec(select(User).where(col(User.id).in_([ada.id, grace.id]))).all()) == 2
+
+
+@pytest.mark.parametrize("email", ["ada@example.com", "ADA@Example.com"])
+def test_two_users_cannot_have_the_same_email(session: Session, google_issuer: str, email: str) -> None:
+    session.add(User(issuer=google_issuer, subject="1234", email="ada@example.com"))
+    session.flush()
+    # A different person at Google, with the same email. The case of the letters makes no difference.
+    session.add(User(issuer=google_issuer, subject="5678", email=email))
+
+    with pytest.raises(IntegrityError, match="uq_user_email_lower"):
+        session.flush()
+
+
+def test_the_database_keeps_the_capital_letters_of_an_email(session: Session, google_issuer: str) -> None:
+    user = User(issuer=google_issuer, subject="1234", email="Ada.Lovelace@Example.com")
+    session.add(user)
+    session.flush()
+    user_id = user.id
+    session.expire_all()
+
+    # The unique rule compares the emails in lowercase, and does not change them.
+    assert session.exec(select(User).where(User.id == user_id)).one().email == "Ada.Lovelace@Example.com"

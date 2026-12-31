@@ -6,7 +6,7 @@ import pytest
 from fastapi import BackgroundTasks
 from sqlmodel import Session, select
 
-from app.exceptions import EmailNotVerifiedError
+from app.exceptions import EmailInUseError, EmailNotVerifiedError
 from app.models.user import User
 from app.services.user import UserService
 from app.welcome import WELCOME_SUBJECT
@@ -55,7 +55,10 @@ def test_the_same_subject_at_another_issuer_is_another_user(
 ) -> None:
     user = user_service.get_or_create(ada)
 
-    other = user_service.get_or_create(ada.model_copy(update={"issuer": "https://login.example.com"}))
+    # The email is different too, because one email is for one user.
+    other = user_service.get_or_create(
+        ada.model_copy(update={"issuer": "https://login.example.com", "email": "ada@login.example.com"})
+    )
 
     assert other.id != user.id
 
@@ -195,3 +198,75 @@ def test_the_second_of_two_parallel_first_requests_sends_no_welcome_email(
     # The two services have the same list of tasks. Only the request that made the row sends the email.
     run(background_tasks)
     assert len(outbox) == 1
+
+
+@pytest.mark.parametrize("email", ["grace@example.com", "Grace@Example.COM"])
+def test_a_first_sign_in_with_the_email_of_a_different_user_makes_no_row(
+    session: Session, user_service: UserService, ada: fastgate.User, grace: fastgate.User, email: str
+) -> None:
+    user_service.get_or_create(grace)
+    signed_in = ada.model_copy(update={"email": email})
+
+    with pytest.raises(EmailInUseError):
+        user_service.get_or_create(signed_in)
+
+    assert rows_of(session, signed_in) == []
+    (row,) = rows_of(session, grace)
+    assert row.email == "grace@example.com"
+
+
+def test_a_first_sign_in_with_the_email_of_a_different_user_sends_no_welcome_email(
+    user_service: UserService,
+    ada: fastgate.User,
+    grace: fastgate.User,
+    background_tasks: BackgroundTasks,
+    outbox: list[EmailMessage],
+) -> None:
+    user_service.get_or_create(grace)
+
+    with pytest.raises(EmailInUseError):
+        user_service.get_or_create(ada.model_copy(update={"email": "grace@example.com"}))
+
+    # Only the first person gets a welcome email.
+    run(background_tasks)
+    assert [message["To"] for message in outbox] == ["grace@example.com"]
+
+
+@pytest.mark.parametrize("email", ["grace@example.com", "Grace@Example.COM"])
+def test_a_known_user_cannot_get_the_email_of_a_different_user(
+    session: Session, user_service: UserService, ada: fastgate.User, grace: fastgate.User, email: str
+) -> None:
+    user_service.get_or_create(grace)
+    user_service.get_or_create(ada)
+
+    with pytest.raises(EmailInUseError):
+        user_service.get_or_create(ada.model_copy(update={"email": email, "name": "Ada King"}))
+
+    # The name in the same sign-in does not change too.
+    (row,) = rows_of(session, ada)
+    assert (row.email, row.name) == ("ada@example.com", "Ada Lovelace")
+
+
+def test_a_known_user_can_change_the_case_of_the_letters_of_their_email(
+    session: Session, user_service: UserService, ada: fastgate.User
+) -> None:
+    user_service.get_or_create(ada)
+
+    user_service.get_or_create(ada.model_copy(update={"email": "Ada@Example.com"}))
+
+    session.rollback()
+    (row,) = rows_of(session, ada)
+    assert row.email == "Ada@Example.com"
+
+
+def test_the_service_works_after_it_refuses_an_email(
+    session: Session, user_service: UserService, ada: fastgate.User, grace: fastgate.User
+) -> None:
+    user_service.get_or_create(grace)
+    with pytest.raises(EmailInUseError):
+        user_service.get_or_create(ada.model_copy(update={"email": "grace@example.com"}))
+
+    # The session is not broken, so the same person can sign in with a free email.
+    user = user_service.get_or_create(ada)
+
+    assert rows_of(session, ada) == [user]
