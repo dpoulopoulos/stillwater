@@ -1,6 +1,6 @@
 from functools import lru_cache
 
-from pydantic import SecretStr
+from pydantic import EmailStr, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -31,6 +31,18 @@ class Settings(BaseSettings):
     # The address that Google sends the browser back to after the sign-in. The client at Google
     # must have exactly this address.
     google_redirect_uri: str
+    # The mail server that sends the emails of the app.
+    smtp_host: str
+    # 587 is the port where a mail server accepts an email from an app.
+    smtp_port: int = 587
+    # Change the connection to TLS with STARTTLS, before the login and the email. Set this to false
+    # only for a mail catcher in local development.
+    smtp_tls: bool = True
+    # The user name and the password for the mail server. With an empty user name, the app does not log in.
+    smtp_user: str = ""
+    smtp_password: SecretStr = SecretStr("")
+    # The address that each email comes from.
+    email_from: EmailStr
 
 
 @lru_cache

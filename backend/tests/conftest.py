@@ -24,6 +24,9 @@ os.environ.setdefault("SESSION_SECRET", "a-sample-secret-only-for-the-tests")
 os.environ["GOOGLE_CLIENT_ID"] = "sample-client-id.apps.googleusercontent.com"
 os.environ["GOOGLE_CLIENT_SECRET"] = "sample-client-secret"
 os.environ["GOOGLE_REDIRECT_URI"] = "http://localhost:8000/api/auth/google/callback"
+# Sample values of a mail server, so the tests need no real one. No test connects to a mail server.
+os.environ["SMTP_HOST"] = "smtp.example.com"
+os.environ["EMAIL_FROM"] = "stillwater@example.com"
 
 from app import database
 from app.auth import google_config
