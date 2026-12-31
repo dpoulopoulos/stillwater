@@ -134,5 +134,7 @@ def test_app_does_not_start_with_an_empty_value_of_the_google_client(
 def test_app_serves_the_sign_in_routes_with_the_provider_from_the_environment() -> None:
     app = create_app()
 
-    paths = app.openapi()["paths"]
-    assert {"/api/auth/google/login", "/api/auth/google/callback", "/api/auth/google/logout"} <= paths.keys()
+    # The routes are not in the schema, so ask the app for the path of each one.
+    assert app.url_path_for("login") == "/api/auth/google/login"
+    assert app.url_path_for("callback") == "/api/auth/google/callback"
+    assert app.url_path_for("logout") == "/api/auth/google/logout"
