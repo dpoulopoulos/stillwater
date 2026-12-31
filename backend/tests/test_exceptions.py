@@ -1,6 +1,6 @@
 import pytest
 
-from app.exceptions import ConflictError, NotFoundError, ServiceError, ValidationError
+from app.exceptions import AccountNotFoundError, ConflictError, NotFoundError, ServiceError, ValidationError
 
 
 @pytest.mark.parametrize("error_class", [ServiceError, NotFoundError, ValidationError, ConflictError])
@@ -14,3 +14,7 @@ def test_an_error_has_a_message(error_class: type[ServiceError]) -> None:
 @pytest.mark.parametrize("error_class", [NotFoundError, ValidationError, ConflictError])
 def test_service_error_is_the_parent_of_each_error(error_class: type[ServiceError]) -> None:
     assert issubclass(error_class, ServiceError)
+
+
+def test_an_account_that_is_not_found_is_a_thing_that_is_not_there() -> None:
+    assert issubclass(AccountNotFoundError, NotFoundError)
