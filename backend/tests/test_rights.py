@@ -12,16 +12,19 @@ RIGHTS = [
     (AccountRole.READER, AccountAction.CHANGE_ACCOUNT, False),
     (AccountRole.READER, AccountAction.DELETE_ACCOUNT, False),
     (AccountRole.READER, AccountAction.MANAGE_MEMBERS, False),
+    (AccountRole.READER, AccountAction.LEAVE_ACCOUNT, True),
     (AccountRole.WRITER, AccountAction.READ, True),
     (AccountRole.WRITER, AccountAction.WRITE, True),
     (AccountRole.WRITER, AccountAction.CHANGE_ACCOUNT, False),
     (AccountRole.WRITER, AccountAction.DELETE_ACCOUNT, False),
     (AccountRole.WRITER, AccountAction.MANAGE_MEMBERS, False),
+    (AccountRole.WRITER, AccountAction.LEAVE_ACCOUNT, True),
     (AccountRole.OWNER, AccountAction.READ, True),
     (AccountRole.OWNER, AccountAction.WRITE, True),
     (AccountRole.OWNER, AccountAction.CHANGE_ACCOUNT, True),
     (AccountRole.OWNER, AccountAction.DELETE_ACCOUNT, True),
     (AccountRole.OWNER, AccountAction.MANAGE_MEMBERS, True),
+    (AccountRole.OWNER, AccountAction.LEAVE_ACCOUNT, True),
 ]
 
 
