@@ -307,6 +307,44 @@ def sign_in_as_grace(
     return do_sign_in_as_grace
 
 
+@pytest.fixture
+def sign_in_as_ada(
+    browser: TestClient, google: FakeGoogle, sign_in: Callable[[], httpx2.Response]
+) -> Callable[[], None]:
+    """Give a test a function that signs the second person out, and signs the first person in again."""
+
+    def do_sign_in_as_ada() -> None:
+        browser.post("/api/auth/google/logout")
+        google.person.update({"sub": "google-user-1", "email": "ada@example.com", "name": "Ada Lovelace"})
+        sign_in()
+
+    return do_sign_in_as_ada
+
+
+@pytest.fixture
+def join_as_grace(
+    browser: TestClient,
+    session: Session,
+    sign_in_as_grace: Callable[[], None],
+    add_member: Callable[[Account, StoredUser, AccountRole], AccountMember],
+) -> Callable[[str, AccountRole], None]:
+    """Give a test a function that signs a second person in, and makes that person a member of an account.
+
+    The function gets the ID of the account and the role of the person. No route adds a member for now,
+    so the function writes the member row. The `session` fixture removes the row after the test.
+    """
+
+    def do_join_as_grace(account_id: str, role: AccountRole) -> None:
+        sign_in_as_grace()
+        grace = session.get(StoredUser, uuid.UUID(browser.get("/api/v1/me").json()["id"]))
+        of_account = session.get(Account, uuid.UUID(account_id))
+        assert grace is not None
+        assert of_account is not None
+        add_member(of_account, grace, role)
+
+    return do_join_as_grace
+
+
 @pytest.fixture(autouse=True)
 def outbox(monkeypatch: pytest.MonkeyPatch) -> list[EmailMessage]:
     """Put a fake sender in the place of the real one, so no test opens a connection to a mail server.

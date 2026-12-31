@@ -3,8 +3,8 @@
 import { type DefaultError, queryOptions, type UseMutationOptions } from '@tanstack/react-query';
 
 import { client } from '../client.gen';
-import { accountsCreate, accountsGet, accountsListAll, healthCheck, type Options, usersMe } from '../sdk.gen';
-import type { AccountsCreateData, AccountsCreateError, AccountsCreateResponse, AccountsGetData, AccountsGetError, AccountsGetResponse, AccountsListAllData, AccountsListAllResponse, HealthCheckData, HealthCheckResponse, UsersMeData, UsersMeResponse } from '../types.gen';
+import { accountsCreate, accountsDelete, accountsGet, accountsListAll, accountsUpdate, healthCheck, type Options, usersMe } from '../sdk.gen';
+import type { AccountsCreateData, AccountsCreateError, AccountsCreateResponse, AccountsDeleteData, AccountsDeleteError, AccountsDeleteResponse, AccountsGetData, AccountsGetError, AccountsGetResponse, AccountsListAllData, AccountsListAllResponse, AccountsUpdateData, AccountsUpdateError, AccountsUpdateResponse, HealthCheckData, HealthCheckResponse, UsersMeData, UsersMeResponse } from '../types.gen';
 
 export type QueryKey<TOptions extends Options> = [
     Pick<TOptions, 'baseUrl' | 'body' | 'headers' | 'path' | 'query'> & {
@@ -123,6 +123,28 @@ export const accountsCreateMutation = (options?: Partial<Options<AccountsCreateD
     return mutationOptions;
 };
 
+/**
+ * Delete
+ *
+ * Remove an account for each of its members. Only an owner can do this.
+ *
+ * The answer is 404 when the account does not exist, and also when the person is not a member of it.
+ * The answer is 403 when the person is a member, but not an owner.
+ */
+export const accountsDeleteMutation = (options?: Partial<Options<AccountsDeleteData>>): UseMutationOptions<AccountsDeleteResponse, AccountsDeleteError, Options<AccountsDeleteData>> => {
+    const mutationOptions: UseMutationOptions<AccountsDeleteResponse, AccountsDeleteError, Options<AccountsDeleteData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await accountsDelete({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
 export const accountsGetQueryKey = (options: Options<AccountsGetData>) => createQueryKey('accountsGet', options);
 
 /**
@@ -144,3 +166,31 @@ export const accountsGetOptions = (options: Options<AccountsGetData>) => queryOp
     },
     queryKey: accountsGetQueryKey(options)
 });
+
+/**
+ * Update
+ *
+ * Change the name or the type of an account. Only an owner can do this.
+ *
+ * A field that the body does not have stays as it is. The rules for the values are the same as for a
+ * new account, and the answer is 422 for a wrong value.
+ *
+ * The currency cannot change, because the amounts of the account are in its currency. The answer is 422
+ * when the body has `currency`, or a different field that is not `name` or `type`.
+ *
+ * The answer is 404 when the account does not exist, and also when the person is not a member of it.
+ * The answer is 403 when the person is a member, but not an owner.
+ */
+export const accountsUpdateMutation = (options?: Partial<Options<AccountsUpdateData>>): UseMutationOptions<AccountsUpdateResponse, AccountsUpdateError, Options<AccountsUpdateData>> => {
+    const mutationOptions: UseMutationOptions<AccountsUpdateResponse, AccountsUpdateError, Options<AccountsUpdateData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await accountsUpdate({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};

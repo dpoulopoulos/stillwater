@@ -1,7 +1,15 @@
 import { type DefaultError, QueryClient } from '@tanstack/react-query'
 import { expect, expectTypeOf, test, vi } from 'vitest'
 
-import { accountsCreate, accountsGet, type AccountPublic, usersMe, type UserPublic } from '@/api'
+import {
+  accountsCreate,
+  accountsDelete,
+  accountsGet,
+  type AccountPublic,
+  accountsUpdate,
+  usersMe,
+  type UserPublic,
+} from '@/api'
 import { usersMeOptions } from '@/api/@tanstack/react-query.gen'
 import { ApiError } from '@/lib/api-error'
 import { stubBackend } from '@/test/backend'
@@ -136,5 +144,44 @@ test('the client puts the ID of an account in the path', async () => {
   expect(new URL(backend.mock.calls[0][0].url).pathname).toBe(`/api/v1/accounts/${id}`)
   expect(data).toBeUndefined()
   expect(response?.status).toBe(404)
+  expect(error).toEqual(refusal)
+})
+
+test('the client sends only the changed values of an account to the backend', async () => {
+  const account: AccountPublic = {
+    id: '0b9d4c1e-2f3a-4b5c-8d6e-7f8a9b0c1d2e',
+    name: 'Rainy day',
+    type: 'current',
+    currency: 'EUR',
+    created_at: '2026-12-31T10:00:00Z',
+    role: 'owner',
+  }
+  const backend = stubBackend(account)
+
+  const { data } = await accountsUpdate({
+    path: { account_id: account.id },
+    body: { name: 'Rainy day' },
+  })
+
+  const request = backend.mock.calls[0][0]
+  expect(request.method).toBe('PATCH')
+  expect(new URL(request.url).pathname).toBe(`/api/v1/accounts/${account.id}`)
+  expect(await request.json()).toEqual({ name: 'Rainy day' })
+  expect(data).toEqual(account)
+  expectTypeOf(data).toEqualTypeOf<AccountPublic | undefined>()
+})
+
+test('the client gives the refusal when the role does not permit a delete', async () => {
+  const refusal = { detail: 'Your role in this account does not permit this action.' }
+  const backend = stubBackend(refusal, 403)
+  const id = '0b9d4c1e-2f3a-4b5c-8d6e-7f8a9b0c1d2e'
+
+  const { data, error, response } = await accountsDelete({ path: { account_id: id } })
+
+  const request = backend.mock.calls[0][0]
+  expect(request.method).toBe('DELETE')
+  expect(new URL(request.url).pathname).toBe(`/api/v1/accounts/${id}`)
+  expect(data).toBeUndefined()
+  expect(response?.status).toBe(403)
   expect(error).toEqual(refusal)
 })

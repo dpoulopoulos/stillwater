@@ -58,6 +58,21 @@ export type AccountRole = 'owner' | 'writer' | 'reader';
 export type AccountType = 'cash' | 'current' | 'savings' | 'credit_card';
 
 /**
+ * AccountUpdate
+ *
+ * What a client sends to change an account. A field with no value, or with null, stays as it is.
+ *
+ * The rules for the values are the same as for a new account.
+ */
+export type AccountUpdate = {
+    /**
+     * Name
+     */
+    name?: string | null;
+    type?: AccountType | null;
+};
+
+/**
  * HTTPValidationError
  */
 export type HttpValidationError = {
@@ -226,6 +241,48 @@ export type AccountsCreateResponses = {
 
 export type AccountsCreateResponse = AccountsCreateResponses[keyof AccountsCreateResponses];
 
+export type AccountsDeleteData = {
+    body?: never;
+    path: {
+        /**
+         * Account Id
+         */
+        account_id: string;
+    };
+    query?: never;
+    url: '/api/v1/accounts/{account_id}';
+};
+
+export type AccountsDeleteErrors = {
+    /**
+     * Nobody is signed in.
+     */
+    401: unknown;
+    /**
+     * The sign-in gave no verified email address, or the person is not an owner of the account.
+     */
+    403: unknown;
+    /**
+     * The person has no account with this ID.
+     */
+    404: unknown;
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type AccountsDeleteError = AccountsDeleteErrors[keyof AccountsDeleteErrors];
+
+export type AccountsDeleteResponses = {
+    /**
+     * Successful Response
+     */
+    204: void;
+};
+
+export type AccountsDeleteResponse = AccountsDeleteResponses[keyof AccountsDeleteResponses];
+
 export type AccountsGetData = {
     body?: never;
     path: {
@@ -267,3 +324,45 @@ export type AccountsGetResponses = {
 };
 
 export type AccountsGetResponse = AccountsGetResponses[keyof AccountsGetResponses];
+
+export type AccountsUpdateData = {
+    body: AccountUpdate;
+    path: {
+        /**
+         * Account Id
+         */
+        account_id: string;
+    };
+    query?: never;
+    url: '/api/v1/accounts/{account_id}';
+};
+
+export type AccountsUpdateErrors = {
+    /**
+     * Nobody is signed in.
+     */
+    401: unknown;
+    /**
+     * The sign-in gave no verified email address, or the person is not an owner of the account.
+     */
+    403: unknown;
+    /**
+     * The person has no account with this ID.
+     */
+    404: unknown;
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type AccountsUpdateError = AccountsUpdateErrors[keyof AccountsUpdateErrors];
+
+export type AccountsUpdateResponses = {
+    /**
+     * Successful Response
+     */
+    200: AccountPublic;
+};
+
+export type AccountsUpdateResponse = AccountsUpdateResponses[keyof AccountsUpdateResponses];

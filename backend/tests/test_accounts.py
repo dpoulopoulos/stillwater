@@ -13,6 +13,7 @@ from app.models.user import User
 
 EVERYDAY = {"name": "Everyday", "type": "current", "currency": "EUR"}
 NOT_FOUND = {"detail": "There is no account with this ID."}
+NO_RIGHT = {"detail": "Your role in this account does not permit this action."}
 
 
 def problems_of(response: httpx2.Response) -> list[tuple[list[str], str]]:
@@ -206,19 +207,21 @@ def test_get_answers_422_for_an_id_that_is_not_a_uuid(
 
 
 @pytest.mark.parametrize(
-    ("method", "path"),
+    ("method", "path", "body"),
     [
-        ("POST", "/api/v1/accounts"),
-        ("GET", "/api/v1/accounts"),
-        ("GET", f"/api/v1/accounts/{uuid.uuid4()}"),
+        ("POST", "/api/v1/accounts", EVERYDAY),
+        ("GET", "/api/v1/accounts", None),
+        ("GET", f"/api/v1/accounts/{uuid.uuid4()}", None),
+        ("PATCH", f"/api/v1/accounts/{uuid.uuid4()}", {"name": "Rainy day"}),
+        ("DELETE", f"/api/v1/accounts/{uuid.uuid4()}", None),
     ],
 )
 def test_each_route_answers_401_when_nobody_is_signed_in(
-    browser: TestClient, session: Session, method: str, path: str
+    browser: TestClient, session: Session, method: str, path: str, body: dict[str, str] | None
 ) -> None:
     before = count_accounts(session)
 
-    response = browser.request(method, path, json=EVERYDAY if method == "POST" else None)
+    response = browser.request(method, path, json=body)
 
     assert response.status_code == 401
     assert count_accounts(session) == before
@@ -232,3 +235,243 @@ def test_the_routes_answer_401_after_the_sign_out(browser: TestClient, sign_in: 
 
     assert browser.get(f"/api/v1/accounts/{account['id']}").status_code == 401
     assert browser.get("/api/v1/accounts").status_code == 401
+    assert browser.patch(f"/api/v1/accounts/{account['id']}", json={"name": "Rainy day"}).status_code == 401
+    assert browser.delete(f"/api/v1/accounts/{account['id']}").status_code == 401
+
+
+def test_patch_changes_the_name_and_the_type(browser: TestClient, sign_in: Callable[[], httpx2.Response]) -> None:
+    sign_in()
+    account = browser.post("/api/v1/accounts", json=EVERYDAY).json()
+
+    response = browser.patch(f"/api/v1/accounts/{account['id']}", json={"name": "Rainy day", "type": "savings"})
+
+    assert response.status_code == 200
+    assert response.json() == account | {"name": "Rainy day", "type": "savings"}
+    assert browser.get(f"/api/v1/accounts/{account['id']}").json() == response.json()
+
+
+@pytest.mark.parametrize(
+    ("change", "name", "account_type"),
+    [
+        ({"name": "Rainy day"}, "Rainy day", "current"),
+        ({"type": "savings"}, "Everyday", "savings"),
+        ({}, "Everyday", "current"),
+        ({"name": None, "type": None}, "Everyday", "current"),
+    ],
+)
+def test_patch_keeps_a_value_that_the_body_does_not_have(
+    browser: TestClient,
+    sign_in: Callable[[], httpx2.Response],
+    change: dict[str, str | None],
+    name: str,
+    account_type: str,
+) -> None:
+    sign_in()
+    account = browser.post("/api/v1/accounts", json=EVERYDAY).json()
+
+    response = browser.patch(f"/api/v1/accounts/{account['id']}", json=change)
+
+    assert response.status_code == 200
+    assert response.json() == account | {"name": name, "type": account_type}
+
+
+def test_patch_removes_the_spaces_at_the_two_ends_of_the_name(
+    browser: TestClient, sign_in: Callable[[], httpx2.Response]
+) -> None:
+    sign_in()
+    account = browser.post("/api/v1/accounts", json=EVERYDAY).json()
+
+    response = browser.patch(f"/api/v1/accounts/{account['id']}", json={"name": "  Rainy day \n"})
+
+    assert response.json()["name"] == "Rainy day"
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "message"),
+    [
+        ("name", "", "String should have at least 1 character"),
+        ("name", "   ", "String should have at least 1 character"),
+        ("name", "a" * 101, "String should have at most 100 characters"),
+        ("type", "loan", "Input should be 'cash', 'current', 'savings' or 'credit_card'"),
+    ],
+)
+def test_patch_answers_422_with_a_clear_message_for_a_wrong_value(
+    browser: TestClient, sign_in: Callable[[], httpx2.Response], field: str, value: str, message: str
+) -> None:
+    sign_in()
+    account = browser.post("/api/v1/accounts", json=EVERYDAY).json()
+
+    response = browser.patch(f"/api/v1/accounts/{account['id']}", json={field: value})
+
+    assert response.status_code == 422
+    assert problems_of(response) == [(["body", field], message)]
+    assert browser.get(f"/api/v1/accounts/{account['id']}").json() == account
+
+
+def test_patch_with_a_currency_does_not_change_the_currency(
+    browser: TestClient, sign_in: Callable[[], httpx2.Response]
+) -> None:
+    sign_in()
+    account = browser.post("/api/v1/accounts", json=EVERYDAY).json()
+
+    response = browser.patch(f"/api/v1/accounts/{account['id']}", json={"name": "Dollars", "currency": "USD"})
+
+    assert response.status_code == 422
+    assert problems_of(response) == [(["body", "currency"], "Extra inputs are not permitted")]
+    # The name in the same body does not change too.
+    assert browser.get(f"/api/v1/accounts/{account['id']}").json() == account
+
+
+@pytest.mark.parametrize("role", [AccountRole.WRITER, AccountRole.READER])
+def test_patch_of_a_member_who_is_not_an_owner_answers_403(
+    browser: TestClient,
+    sign_in: Callable[[], httpx2.Response],
+    join_as_grace: Callable[[str, AccountRole], None],
+    role: AccountRole,
+) -> None:
+    sign_in()
+    account = browser.post("/api/v1/accounts", json=EVERYDAY).json()
+
+    join_as_grace(account["id"], role)
+    response = browser.patch(f"/api/v1/accounts/{account['id']}", json={"name": "Of Grace", "type": "savings"})
+
+    assert response.status_code == 403
+    assert response.json() == NO_RIGHT
+    assert browser.get(f"/api/v1/accounts/{account['id']}").json() == account | {"role": role}
+
+
+def test_patch_of_a_person_who_is_not_a_member_answers_404(
+    browser: TestClient,
+    sign_in: Callable[[], httpx2.Response],
+    sign_in_as_grace: Callable[[], None],
+    session: Session,
+) -> None:
+    sign_in()
+    account = browser.post("/api/v1/accounts", json=EVERYDAY).json()
+
+    sign_in_as_grace()
+    response = browser.patch(f"/api/v1/accounts/{account['id']}", json={"name": "Of Grace"})
+
+    assert response.status_code == 404
+    assert response.json() == NOT_FOUND
+    assert session.exec(select(Account).where(Account.id == uuid.UUID(account["id"]))).one().name == "Everyday"
+
+
+def test_patch_answers_404_for_an_account_that_does_not_exist(
+    browser: TestClient, sign_in: Callable[[], httpx2.Response]
+) -> None:
+    sign_in()
+
+    response = browser.patch(f"/api/v1/accounts/{uuid.uuid4()}", json={"name": "Rainy day"})
+
+    assert response.status_code == 404
+    assert response.json() == NOT_FOUND
+
+
+def test_delete_removes_the_account_and_its_member_rows(
+    browser: TestClient, sign_in: Callable[[], httpx2.Response], session: Session
+) -> None:
+    sign_in()
+    account = browser.post("/api/v1/accounts", json=EVERYDAY).json()
+    account_id = uuid.UUID(account["id"])
+
+    response = browser.delete(f"/api/v1/accounts/{account['id']}")
+
+    assert response.status_code == 204
+    assert response.content == b""
+    assert session.exec(select(Account).where(Account.id == account_id)).all() == []
+    assert session.exec(select(AccountMember).where(AccountMember.account_id == account_id)).all() == []
+    assert browser.get(f"/api/v1/accounts/{account['id']}").status_code == 404
+
+
+def test_after_a_delete_the_list_of_each_member_does_not_show_the_account(
+    browser: TestClient,
+    sign_in: Callable[[], httpx2.Response],
+    sign_in_as_ada: Callable[[], None],
+    sign_in_as_grace: Callable[[], None],
+    join_as_grace: Callable[[str, AccountRole], None],
+) -> None:
+    sign_in()
+    account = browser.post("/api/v1/accounts", json=EVERYDAY).json()
+    join_as_grace(account["id"], AccountRole.READER)
+    assert browser.get("/api/v1/accounts").json() == [account | {"role": "reader"}]
+
+    sign_in_as_ada()
+    assert browser.delete(f"/api/v1/accounts/{account['id']}").status_code == 204
+
+    assert browser.get("/api/v1/accounts").json() == []
+    sign_in_as_grace()
+    assert browser.get("/api/v1/accounts").json() == []
+
+
+def test_delete_keeps_the_other_accounts_of_the_person(
+    browser: TestClient, sign_in: Callable[[], httpx2.Response]
+) -> None:
+    sign_in()
+    everyday = browser.post("/api/v1/accounts", json=EVERYDAY).json()
+    savings = browser.post("/api/v1/accounts", json=EVERYDAY | {"name": "Rainy day"}).json()
+
+    browser.delete(f"/api/v1/accounts/{everyday['id']}")
+
+    assert browser.get("/api/v1/accounts").json() == [savings]
+
+
+@pytest.mark.parametrize("role", [AccountRole.WRITER, AccountRole.READER])
+def test_delete_of_a_member_who_is_not_an_owner_answers_403(
+    browser: TestClient,
+    sign_in: Callable[[], httpx2.Response],
+    join_as_grace: Callable[[str, AccountRole], None],
+    role: AccountRole,
+) -> None:
+    sign_in()
+    account = browser.post("/api/v1/accounts", json=EVERYDAY).json()
+
+    join_as_grace(account["id"], role)
+    response = browser.delete(f"/api/v1/accounts/{account['id']}")
+
+    assert response.status_code == 403
+    assert response.json() == NO_RIGHT
+    assert browser.get(f"/api/v1/accounts/{account['id']}").json() == account | {"role": role}
+
+
+def test_delete_of_a_person_who_is_not_a_member_answers_404(
+    browser: TestClient,
+    sign_in: Callable[[], httpx2.Response],
+    sign_in_as_grace: Callable[[], None],
+    session: Session,
+) -> None:
+    sign_in()
+    account = browser.post("/api/v1/accounts", json=EVERYDAY).json()
+
+    sign_in_as_grace()
+    response = browser.delete(f"/api/v1/accounts/{account['id']}")
+
+    assert response.status_code == 404
+    assert response.json() == NOT_FOUND
+    assert session.exec(select(Account).where(Account.id == uuid.UUID(account["id"]))).one().name == "Everyday"
+
+
+def test_delete_answers_404_for_an_account_that_does_not_exist(
+    browser: TestClient, sign_in: Callable[[], httpx2.Response]
+) -> None:
+    sign_in()
+    account = browser.post("/api/v1/accounts", json=EVERYDAY).json()
+    browser.delete(f"/api/v1/accounts/{account['id']}")
+
+    # A second delete of the same account, and a delete of an ID that no account had.
+    assert browser.delete(f"/api/v1/accounts/{account['id']}").json() == NOT_FOUND
+    assert browser.delete(f"/api/v1/accounts/{uuid.uuid4()}").status_code == 404
+
+
+@pytest.mark.parametrize("method", ["PATCH", "DELETE"])
+def test_patch_and_delete_answer_422_for_an_id_that_is_not_a_uuid(
+    browser: TestClient, sign_in: Callable[[], httpx2.Response], method: str
+) -> None:
+    sign_in()
+
+    response = browser.request(
+        method, "/api/v1/accounts/1234", json={"name": "Rainy day"} if method == "PATCH" else None
+    )
+
+    assert response.status_code == 422
+    assert [problem["loc"] for problem in response.json()["detail"]] == [["path", "account_id"]]
