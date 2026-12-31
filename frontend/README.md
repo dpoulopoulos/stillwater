@@ -115,4 +115,23 @@ When a request fails, the error of the query is an `ApiError` from `src/lib/api-
 
 The app tries a failed query three more times, with a wait before each try. It does not try again after an answer with a 4xx status, for example a 401 when nobody is signed in. The component gets that error at once.
 
-In a test, render such a component with `renderWithQueryClient` from `src/test/render.tsx`. Each call makes a new query client, so a test does not see the data of a different test. This client tries no query again, so a test sees each failure at once. Use `stubBackend` from `src/test/backend.ts` to give the backend a fixed answer.
+In a test, render such a component with `renderWithQueryClient` from `src/test/render.tsx`. Each call makes a new query client, so a test does not see the data of a different test. This client tries no query again, so a test sees each failure at once. Use `stubBackend` from `src/test/backend.ts` to give the backend a fixed answer. When the component sends more than one request, use `stubRoutes` from the same file. It gives one answer for each route:
+
+```tsx
+stubRoutes({
+  'GET /api/v1/accounts': { body: [] },
+  'POST /api/v1/accounts': { body: { detail: 'Not signed in' }, status: 401 },
+})
+```
+
+A route can also be a function that makes a new answer for each request. A route that is not in the list answers 404.
+
+## Components
+
+The components in `src/components/ui` come from shadcn/ui. Add one with the shadcn CLI, and do not write it by hand:
+
+```bash
+pnpm exec shadcn add dialog
+```
+
+Then run `pnpm format`, because the CLI does not use the Prettier settings of this project.
