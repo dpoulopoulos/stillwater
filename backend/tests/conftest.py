@@ -346,6 +346,26 @@ def sign_in_as_ada(
 
 
 @pytest.fixture
+def sign_up_grace(
+    browser: TestClient, sign_in_as_grace: Callable[[], None], sign_in_as_ada: Callable[[], None]
+) -> Callable[[], dict[str, str]]:
+    """Give a test a function that makes a second person a user, and then signs the first person in again.
+
+    An owner can share an account only with a person who signed in before. The function returns the
+    second person, as `/api/v1/me` gives her.
+    """
+
+    def do_sign_up_grace() -> dict[str, str]:
+        sign_in_as_grace()
+        # The first request of a person makes the row of the user.
+        grace: dict[str, str] = browser.get("/api/v1/me").json()
+        sign_in_as_ada()
+        return grace
+
+    return do_sign_up_grace
+
+
+@pytest.fixture
 def join_as_grace(
     browser: TestClient,
     session: Session,
@@ -354,8 +374,8 @@ def join_as_grace(
 ) -> Callable[[str, AccountRole], None]:
     """Give a test a function that signs a second person in, and makes that person a member of an account.
 
-    The function gets the ID of the account and the role of the person. No route adds a member for now,
-    so the function writes the member row. The `session` fixture removes the row after the test.
+    The function gets the ID of the account and the role of the person. It writes the member row, so
+    the owner does not sign in again to add the person. The `session` fixture removes the row after the test.
     """
 
     def do_join_as_grace(account_id: str, role: AccountRole) -> None:

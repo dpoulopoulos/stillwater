@@ -14,6 +14,7 @@ from app.models.user import User
 EVERYDAY = {"name": "Everyday", "type": "current", "currency": "EUR"}
 NOT_FOUND = {"detail": "There is no account with this ID."}
 NO_RIGHT = {"detail": "Your role in this account does not permit this action."}
+GRACE_AS_READER = {"email": "grace@example.com", "role": "reader"}
 
 
 def problems_of(response: httpx2.Response) -> list[tuple[list[str], str]]:
@@ -214,6 +215,8 @@ def test_get_answers_422_for_an_id_that_is_not_a_uuid(
         ("GET", f"/api/v1/accounts/{uuid.uuid4()}", None),
         ("PATCH", f"/api/v1/accounts/{uuid.uuid4()}", {"name": "Rainy day"}),
         ("DELETE", f"/api/v1/accounts/{uuid.uuid4()}", None),
+        ("GET", f"/api/v1/accounts/{uuid.uuid4()}/members", None),
+        ("POST", f"/api/v1/accounts/{uuid.uuid4()}/members", GRACE_AS_READER),
     ],
 )
 def test_each_route_answers_401_when_nobody_is_signed_in(
@@ -237,6 +240,8 @@ def test_the_routes_answer_401_after_the_sign_out(browser: TestClient, sign_in: 
     assert browser.get("/api/v1/accounts").status_code == 401
     assert browser.patch(f"/api/v1/accounts/{account['id']}", json={"name": "Rainy day"}).status_code == 401
     assert browser.delete(f"/api/v1/accounts/{account['id']}").status_code == 401
+    assert browser.get(f"/api/v1/accounts/{account['id']}/members").status_code == 401
+    assert browser.post(f"/api/v1/accounts/{account['id']}/members", json=GRACE_AS_READER).status_code == 401
 
 
 def test_patch_changes_the_name_and_the_type(browser: TestClient, sign_in: Callable[[], httpx2.Response]) -> None:
@@ -471,6 +476,271 @@ def test_patch_and_delete_answer_422_for_an_id_that_is_not_a_uuid(
 
     response = browser.request(
         method, "/api/v1/accounts/1234", json={"name": "Rainy day"} if method == "PATCH" else None
+    )
+
+    assert response.status_code == 422
+    assert [problem["loc"] for problem in response.json()["detail"]] == [["path", "account_id"]]
+
+
+def test_the_list_of_members_of_a_new_account_has_only_its_owner(
+    browser: TestClient, sign_in: Callable[[], httpx2.Response]
+) -> None:
+    sign_in()
+    me = browser.get("/api/v1/me").json()
+    account = browser.post("/api/v1/accounts", json=EVERYDAY).json()
+
+    response = browser.get(f"/api/v1/accounts/{account['id']}/members")
+
+    assert response.status_code == 200
+    # Only these four fields.
+    assert response.json() == [
+        {"user_id": me["id"], "email": "ada@example.com", "name": "Ada Lovelace", "role": "owner"}
+    ]
+
+
+def test_post_of_a_member_gives_the_person_access_at_once(
+    browser: TestClient,
+    sign_in: Callable[[], httpx2.Response],
+    sign_up_grace: Callable[[], dict[str, str]],
+    sign_in_as_grace: Callable[[], None],
+) -> None:
+    sign_in()
+    account = browser.post("/api/v1/accounts", json=EVERYDAY).json()
+    grace = sign_up_grace()
+
+    response = browser.post(f"/api/v1/accounts/{account['id']}/members", json=GRACE_AS_READER)
+
+    assert response.status_code == 201
+    assert response.json() == {
+        "user_id": grace["id"],
+        "email": "grace@example.com",
+        "name": "Grace Hopper",
+        "role": "reader",
+    }
+    # The person does not accept an invitation.
+    sign_in_as_grace()
+    assert browser.get("/api/v1/accounts").json() == [account | {"role": "reader"}]
+    assert browser.get(f"/api/v1/accounts/{account['id']}").json() == account | {"role": "reader"}
+
+
+@pytest.mark.parametrize("role", AccountRole)
+def test_post_of_a_member_gives_the_role_of_the_body(
+    browser: TestClient,
+    sign_in: Callable[[], httpx2.Response],
+    sign_up_grace: Callable[[], dict[str, str]],
+    session: Session,
+    role: AccountRole,
+) -> None:
+    sign_in()
+    account = browser.post("/api/v1/accounts", json=EVERYDAY).json()
+    grace = sign_up_grace()
+
+    response = browser.post(f"/api/v1/accounts/{account['id']}/members", json=GRACE_AS_READER | {"role": role})
+
+    assert response.status_code == 201
+    assert response.json()["role"] == role
+    row = session.exec(select(AccountMember).where(AccountMember.user_id == uuid.UUID(grace["id"]))).one()
+    assert (str(row.account_id), row.role) == (account["id"], role)
+
+
+@pytest.mark.parametrize("email", ["GRACE@EXAMPLE.COM", "Grace@Example.com", "  grace@example.com \n"])
+def test_post_of_a_member_finds_an_email_with_different_capital_letters(
+    browser: TestClient,
+    sign_in: Callable[[], httpx2.Response],
+    sign_up_grace: Callable[[], dict[str, str]],
+    email: str,
+) -> None:
+    sign_in()
+    account = browser.post("/api/v1/accounts", json=EVERYDAY).json()
+    grace = sign_up_grace()
+
+    response = browser.post(f"/api/v1/accounts/{account['id']}/members", json=GRACE_AS_READER | {"email": email})
+
+    assert response.status_code == 201
+    # The answer has the email as the database has it.
+    assert (response.json()["user_id"], response.json()["email"]) == (grace["id"], "grace@example.com")
+
+
+def test_post_of_a_member_answers_404_for_an_email_that_nobody_signed_in_with(
+    browser: TestClient, sign_in: Callable[[], httpx2.Response], session: Session
+) -> None:
+    sign_in()
+    account = browser.post("/api/v1/accounts", json=EVERYDAY).json()
+
+    response = browser.post(f"/api/v1/accounts/{account['id']}/members", json=GRACE_AS_READER)
+
+    assert response.status_code == 404
+    assert response.json() == {"detail": "Nobody with this email has signed in to Stillwater."}
+    assert len(browser.get(f"/api/v1/accounts/{account['id']}/members").json()) == 1
+
+
+def test_a_second_post_of_the_same_person_answers_409(
+    browser: TestClient, sign_in: Callable[[], httpx2.Response], sign_up_grace: Callable[[], dict[str, str]]
+) -> None:
+    sign_in()
+    account = browser.post("/api/v1/accounts", json=EVERYDAY).json()
+    sign_up_grace()
+    browser.post(f"/api/v1/accounts/{account['id']}/members", json=GRACE_AS_READER)
+
+    response = browser.post(
+        f"/api/v1/accounts/{account['id']}/members", json={"email": "Grace@Example.com", "role": "owner"}
+    )
+
+    assert response.status_code == 409
+    assert response.json() == {"detail": "This person is already a member of the account."}
+    # The second post does not change the role.
+    members = browser.get(f"/api/v1/accounts/{account['id']}/members").json()
+    assert [(member["email"], member["role"]) for member in members] == [
+        ("ada@example.com", "owner"),
+        ("grace@example.com", "reader"),
+    ]
+
+
+def test_post_of_a_member_answers_409_when_the_owner_gives_their_own_email(
+    browser: TestClient, sign_in: Callable[[], httpx2.Response]
+) -> None:
+    sign_in()
+    account = browser.post("/api/v1/accounts", json=EVERYDAY).json()
+
+    response = browser.post(
+        f"/api/v1/accounts/{account['id']}/members", json={"email": "ada@example.com", "role": "reader"}
+    )
+
+    assert response.status_code == 409
+    assert browser.get(f"/api/v1/accounts/{account['id']}").json()["role"] == "owner"
+
+
+@pytest.mark.parametrize("role", [AccountRole.WRITER, AccountRole.READER])
+@pytest.mark.parametrize("email", ["ada@example.com", "grace@example.com", "nobody@example.com"])
+def test_post_of_a_member_by_a_member_who_is_not_an_owner_answers_403(
+    browser: TestClient,
+    sign_in: Callable[[], httpx2.Response],
+    join_as_grace: Callable[[str, AccountRole], None],
+    role: AccountRole,
+    email: str,
+) -> None:
+    sign_in()
+    account = browser.post("/api/v1/accounts", json=EVERYDAY).json()
+
+    join_as_grace(account["id"], role)
+    response = browser.post(f"/api/v1/accounts/{account['id']}/members", json={"email": email, "role": "owner"})
+
+    # The answer is the same for each email, so the person does not learn if an email has signed in.
+    assert response.status_code == 403
+    assert response.json() == NO_RIGHT
+    assert browser.get(f"/api/v1/accounts/{account['id']}").json()["role"] == role
+
+
+@pytest.mark.parametrize("role", AccountRole)
+def test_each_member_can_read_the_list_of_members(
+    browser: TestClient,
+    sign_in: Callable[[], httpx2.Response],
+    join_as_grace: Callable[[str, AccountRole], None],
+    role: AccountRole,
+) -> None:
+    sign_in()
+    ada = browser.get("/api/v1/me").json()
+    account = browser.post("/api/v1/accounts", json=EVERYDAY).json()
+
+    join_as_grace(account["id"], role)
+    response = browser.get(f"/api/v1/accounts/{account['id']}/members")
+
+    assert response.status_code == 200
+    grace = browser.get("/api/v1/me").json()
+    # The list is in the order of the emails.
+    assert response.json() == [
+        {"user_id": ada["id"], "email": "ada@example.com", "name": "Ada Lovelace", "role": "owner"},
+        {"user_id": grace["id"], "email": "grace@example.com", "name": "Grace Hopper", "role": role},
+    ]
+
+
+def test_the_two_member_routes_answer_404_for_a_person_who_is_not_a_member(
+    browser: TestClient,
+    sign_in: Callable[[], httpx2.Response],
+    sign_in_as_grace: Callable[[], None],
+    sign_in_as_ada: Callable[[], None],
+) -> None:
+    sign_in()
+    account = browser.post("/api/v1/accounts", json=EVERYDAY).json()
+
+    sign_in_as_grace()
+    of_get = browser.get(f"/api/v1/accounts/{account['id']}/members")
+    # A stranger cannot add themselves.
+    of_post = browser.post(
+        f"/api/v1/accounts/{account['id']}/members", json={"email": "grace@example.com", "role": "owner"}
+    )
+
+    assert (of_get.status_code, of_get.json()) == (404, NOT_FOUND)
+    assert (of_post.status_code, of_post.json()) == (404, NOT_FOUND)
+    assert browser.get("/api/v1/accounts").json() == []
+    sign_in_as_ada()
+    assert len(browser.get(f"/api/v1/accounts/{account['id']}/members").json()) == 1
+
+
+def test_the_two_member_routes_answer_404_for_an_account_that_does_not_exist(
+    browser: TestClient, sign_in: Callable[[], httpx2.Response]
+) -> None:
+    sign_in()
+
+    of_get = browser.get(f"/api/v1/accounts/{uuid.uuid4()}/members")
+    of_post = browser.post(f"/api/v1/accounts/{uuid.uuid4()}/members", json=GRACE_AS_READER)
+
+    # The same answer as for the account of another person, so a stranger learns nothing.
+    assert (of_get.status_code, of_get.json()) == (404, NOT_FOUND)
+    assert (of_post.status_code, of_post.json()) == (404, NOT_FOUND)
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "message"),
+    [
+        ("email", "", "String should have at least 1 character"),
+        ("email", "   ", "String should have at least 1 character"),
+        ("email", "a" * 321, "String should have at most 320 characters"),
+        ("role", "admin", "Input should be 'owner', 'writer' or 'reader'"),
+    ],
+)
+def test_post_of_a_member_answers_422_with_a_clear_message_for_a_wrong_value(
+    browser: TestClient,
+    sign_in: Callable[[], httpx2.Response],
+    sign_up_grace: Callable[[], dict[str, str]],
+    field: str,
+    value: str,
+    message: str,
+) -> None:
+    sign_in()
+    account = browser.post("/api/v1/accounts", json=EVERYDAY).json()
+    sign_up_grace()
+
+    response = browser.post(f"/api/v1/accounts/{account['id']}/members", json=GRACE_AS_READER | {field: value})
+
+    assert response.status_code == 422
+    assert problems_of(response) == [(["body", field], message)]
+    assert len(browser.get(f"/api/v1/accounts/{account['id']}/members").json()) == 1
+
+
+@pytest.mark.parametrize("field", ["email", "role"])
+def test_post_of_a_member_answers_422_when_a_field_is_not_there(
+    browser: TestClient, sign_in: Callable[[], httpx2.Response], field: str
+) -> None:
+    sign_in()
+    account = browser.post("/api/v1/accounts", json=EVERYDAY).json()
+    values = dict(GRACE_AS_READER)
+    del values[field]
+
+    response = browser.post(f"/api/v1/accounts/{account['id']}/members", json=values)
+
+    assert response.status_code == 422
+    assert problems_of(response) == [(["body", field], "Field required")]
+
+
+@pytest.mark.parametrize("method", ["GET", "POST"])
+def test_the_two_member_routes_answer_422_for_an_id_that_is_not_a_uuid(
+    browser: TestClient, sign_in: Callable[[], httpx2.Response], method: str
+) -> None:
+    sign_in()
+
+    response = browser.request(
+        method, "/api/v1/accounts/1234/members", json=GRACE_AS_READER if method == "POST" else None
     )
 
     assert response.status_code == 422

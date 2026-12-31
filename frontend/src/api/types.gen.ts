@@ -22,6 +22,42 @@ export type AccountCreate = {
 };
 
 /**
+ * AccountMemberCreate
+ *
+ * What an owner sends to give a person access to an account.
+ *
+ * The email only finds the person, so it has no rule for its shape. An email that no user has finds nobody.
+ */
+export type AccountMemberCreate = {
+    /**
+     * Email
+     */
+    email: string;
+    role: AccountRole;
+};
+
+/**
+ * AccountMemberPublic
+ *
+ * What a member of an account learns about a member of the same account.
+ */
+export type AccountMemberPublic = {
+    /**
+     * User Id
+     */
+    user_id: string;
+    /**
+     * Email
+     */
+    email: string;
+    /**
+     * Name
+     */
+    name: string | null;
+    role: AccountRole;
+};
+
+/**
  * AccountPublic
  *
  * What a client learns about an account. It has no balance for now.
@@ -390,3 +426,97 @@ export type AccountsUpdateResponses = {
 };
 
 export type AccountsUpdateResponse = AccountsUpdateResponses[keyof AccountsUpdateResponses];
+
+export type AccountsListMembersData = {
+    body?: never;
+    path: {
+        /**
+         * Account Id
+         */
+        account_id: string;
+    };
+    query?: never;
+    url: '/api/v1/accounts/{account_id}/members';
+};
+
+export type AccountsListMembersErrors = {
+    /**
+     * Nobody is signed in.
+     */
+    401: unknown;
+    /**
+     * The sign-in gave no verified email address.
+     */
+    403: unknown;
+    /**
+     * The person has no account with this ID.
+     */
+    404: unknown;
+    /**
+     * A different user has the email address of the sign-in.
+     */
+    409: unknown;
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type AccountsListMembersError = AccountsListMembersErrors[keyof AccountsListMembersErrors];
+
+export type AccountsListMembersResponses = {
+    /**
+     * Response Accounts-List Members
+     *
+     * Successful Response
+     */
+    200: Array<AccountMemberPublic>;
+};
+
+export type AccountsListMembersResponse = AccountsListMembersResponses[keyof AccountsListMembersResponses];
+
+export type AccountsAddMemberData = {
+    body: AccountMemberCreate;
+    path: {
+        /**
+         * Account Id
+         */
+        account_id: string;
+    };
+    query?: never;
+    url: '/api/v1/accounts/{account_id}/members';
+};
+
+export type AccountsAddMemberErrors = {
+    /**
+     * Nobody is signed in.
+     */
+    401: unknown;
+    /**
+     * The sign-in gave no verified email address, or the person is not an owner of the account.
+     */
+    403: unknown;
+    /**
+     * The person has no account with this ID, or no user has the email of the body.
+     */
+    404: unknown;
+    /**
+     * A different user has the email address of the sign-in, or the person with the email of the body is already a member of the account.
+     */
+    409: unknown;
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type AccountsAddMemberError = AccountsAddMemberErrors[keyof AccountsAddMemberErrors];
+
+export type AccountsAddMemberResponses = {
+    /**
+     * Successful Response
+     */
+    201: AccountMemberPublic;
+};
+
+export type AccountsAddMemberResponse = AccountsAddMemberResponses[keyof AccountsAddMemberResponses];

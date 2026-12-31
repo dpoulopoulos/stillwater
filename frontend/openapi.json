@@ -312,6 +312,130 @@
           }
         }
       }
+    },
+    "/api/v1/accounts/{account_id}/members": {
+      "get": {
+        "tags": [
+          "accounts"
+        ],
+        "summary": "List Members",
+        "description": "Return the members of an account, in the order of the emails. Each member can read the list.\n\nThe answer is 404 when the account does not exist, and also when the person is not a member of it.",
+        "operationId": "accounts-list_members",
+        "parameters": [
+          {
+            "name": "account_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Account Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AccountMemberPublic"
+                  },
+                  "title": "Response Accounts-List Members"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Nobody is signed in."
+          },
+          "403": {
+            "description": "The sign-in gave no verified email address."
+          },
+          "409": {
+            "description": "A different user has the email address of the sign-in."
+          },
+          "404": {
+            "description": "The person has no account with this ID."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "accounts"
+        ],
+        "summary": "Add Member",
+        "description": "Give a person access to an account, with a role. Only an owner can do this.\n\nThe email finds the person, and the case of its letters is ignored. The person must already have\nsigned in to Stillwater. The access starts at once: the person does not accept an invitation.\n\nThe answer is 404 when the account does not exist, and also when the person who asks is not a member\nof it. The answer is 403 when the person who asks is a member, but not an owner.\n\nThe answer is 404, with a different message, when nobody with the email has signed in. The answer\nis 409 when the person with the email is already a member of the account.",
+        "operationId": "accounts-add_member",
+        "parameters": [
+          {
+            "name": "account_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Account Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AccountMemberCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountMemberPublic"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Nobody is signed in."
+          },
+          "403": {
+            "description": "The sign-in gave no verified email address, or the person is not an owner of the account."
+          },
+          "409": {
+            "description": "A different user has the email address of the sign-in, or the person with the email of the body is already a member of the account."
+          },
+          "404": {
+            "description": "The person has no account with this ID, or no user has the email of the body."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -340,6 +464,62 @@
         ],
         "title": "AccountCreate",
         "description": "What a client sends to make an account. Values that break a rule do not make this object."
+      },
+      "AccountMemberCreate": {
+        "properties": {
+          "email": {
+            "type": "string",
+            "maxLength": 320,
+            "minLength": 1,
+            "title": "Email"
+          },
+          "role": {
+            "$ref": "#/components/schemas/AccountRole"
+          }
+        },
+        "type": "object",
+        "required": [
+          "email",
+          "role"
+        ],
+        "title": "AccountMemberCreate",
+        "description": "What an owner sends to give a person access to an account.\n\nThe email only finds the person, so it has no rule for its shape. An email that no user has finds nobody."
+      },
+      "AccountMemberPublic": {
+        "properties": {
+          "user_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "User Id"
+          },
+          "email": {
+            "type": "string",
+            "title": "Email"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "role": {
+            "$ref": "#/components/schemas/AccountRole"
+          }
+        },
+        "type": "object",
+        "required": [
+          "user_id",
+          "email",
+          "name",
+          "role"
+        ],
+        "title": "AccountMemberPublic",
+        "description": "What a member of an account learns about a member of the same account."
       },
       "AccountPublic": {
         "properties": {
