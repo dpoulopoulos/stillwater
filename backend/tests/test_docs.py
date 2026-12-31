@@ -1,6 +1,8 @@
 import pytest
 from fastapi.testclient import TestClient
 
+from app.main import app
+
 
 @pytest.mark.parametrize("path", ["/api/docs", "/api/redoc", "/api/openapi.json"])
 def test_docs_are_below_api(client: TestClient, path: str) -> None:
@@ -21,3 +23,12 @@ def test_docs_page_loads_the_schema_from_below_api(client: TestClient) -> None:
 
     assert "/api/openapi.json" in response.text
     assert "/api/docs/oauth2-redirect" in response.text
+
+
+def test_the_schema_has_the_data_routes() -> None:
+    assert "/api/v1/me" in app.openapi()["paths"]
+
+
+def test_the_schema_does_not_have_the_sign_in_routes() -> None:
+    # The browser goes to these routes. A client that uses `fetch` cannot call them.
+    assert [path for path in app.openapi()["paths"] if "/auth/" in path] == []
