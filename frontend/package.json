@@ -31,7 +31,7 @@
     "tw-animate-css": "^1.5.0"
   },
   "devDependencies": {
-    "@babel/core": "^7.29.21",
+    "@babel/core": "^8.1.9",
     "@eslint/js": "^10.0.1",
     "@hey-api/openapi-ts": "^0.99.0",
     "@rolldown/plugin-babel": "^0.3.2",
