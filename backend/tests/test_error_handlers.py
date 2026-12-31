@@ -2,8 +2,20 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from app.api.error_handlers import add_error_handlers, base_exception_mappings, user_exception_mappings
-from app.exceptions import ConflictError, EmailNotVerifiedError, NotFoundError, ServiceError, ValidationError
+from app.api.error_handlers import (
+    account_exception_mappings,
+    add_error_handlers,
+    base_exception_mappings,
+    user_exception_mappings,
+)
+from app.exceptions import (
+    AccountNotFoundError,
+    ConflictError,
+    EmailNotVerifiedError,
+    NotFoundError,
+    ServiceError,
+    ValidationError,
+)
 
 
 @pytest.mark.parametrize(
@@ -71,3 +83,18 @@ def test_a_sign_in_with_no_verified_email_gives_403_and_a_clear_message(error_ap
     assert response.status_code == 403
     assert response.json() == {"detail": EmailNotVerifiedError().message}
     assert "no verified email address" in response.json()["detail"]
+
+
+def test_account_errors_map_to_their_statuses() -> None:
+    assert account_exception_mappings() == {AccountNotFoundError: 404}
+
+
+def test_an_account_that_is_not_found_gives_404_and_a_clear_message(error_app: FastAPI) -> None:
+    @error_app.get("/account-not-found", tags=["test"])
+    def account_not_found() -> None:
+        raise AccountNotFoundError()
+
+    response = TestClient(error_app).get("/account-not-found")
+
+    assert response.status_code == 404
+    assert response.json() == {"detail": "There is no account with this ID."}
