@@ -30,7 +30,7 @@ export function HomePage({ user }: { user: UserPublic }) {
           </h1>
           <p className="text-muted-foreground">Stillwater, a personal finance manager.</p>
         </div>
-        <AccountList />
+        <AccountList user={user} />
       </main>
     </div>
   )
