@@ -22,16 +22,16 @@ export type UserPublic = {
     name: string | null;
 };
 
-export type HealthApiHealthGetData = {
+export type HealthCheckData = {
     body?: never;
     path?: never;
     query?: never;
     url: '/api/health';
 };
 
-export type HealthApiHealthGetResponses = {
+export type HealthCheckResponses = {
     /**
-     * Response Health Api Health Get
+     * Response Health-Check
      *
      * Successful Response
      */
@@ -40,27 +40,27 @@ export type HealthApiHealthGetResponses = {
     };
 };
 
-export type HealthApiHealthGetResponse = HealthApiHealthGetResponses[keyof HealthApiHealthGetResponses];
+export type HealthCheckResponse = HealthCheckResponses[keyof HealthCheckResponses];
 
-export type MeApiV1MeGetData = {
+export type UsersMeData = {
     body?: never;
     path?: never;
     query?: never;
     url: '/api/v1/me';
 };
 
-export type MeApiV1MeGetErrors = {
+export type UsersMeErrors = {
     /**
      * Nobody is signed in.
      */
     401: unknown;
 };
 
-export type MeApiV1MeGetResponses = {
+export type UsersMeResponses = {
     /**
      * Successful Response
      */
     200: UserPublic;
 };
 
-export type MeApiV1MeGetResponse = MeApiV1MeGetResponses[keyof MeApiV1MeGetResponses];
+export type UsersMeResponse = UsersMeResponses[keyof UsersMeResponses];

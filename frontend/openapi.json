@@ -7,9 +7,12 @@
   "paths": {
     "/api/health": {
       "get": {
-        "summary": "Health",
+        "tags": [
+          "health"
+        ],
+        "summary": "Check",
         "description": "Report that the app is up and that the database answers.",
-        "operationId": "health_api_health_get",
+        "operationId": "health-check",
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -20,7 +23,7 @@
                     "type": "string"
                   },
                   "type": "object",
-                  "title": "Response Health Api Health Get"
+                  "title": "Response Health-Check"
                 }
               }
             }
@@ -30,9 +33,12 @@
     },
     "/api/v1/me": {
       "get": {
+        "tags": [
+          "users"
+        ],
         "summary": "Me",
         "description": "Return the signed-in user. The answer is 401 when nobody is signed in.",
-        "operationId": "me_api_v1_me_get",
+        "operationId": "users-me",
         "responses": {
           "200": {
             "description": "Successful Response",

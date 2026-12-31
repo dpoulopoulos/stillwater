@@ -2,7 +2,7 @@
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { HealthApiHealthGetData, HealthApiHealthGetResponses, MeApiV1MeGetData, MeApiV1MeGetErrors, MeApiV1MeGetResponses } from './types.gen';
+import type { HealthCheckData, HealthCheckResponses, UsersMeData, UsersMeErrors, UsersMeResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -19,15 +19,15 @@ export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends 
 };
 
 /**
- * Health
+ * Check
  *
  * Report that the app is up and that the database answers.
  */
-export const healthApiHealthGet = <ThrowOnError extends boolean = false>(options?: Options<HealthApiHealthGetData, ThrowOnError>): RequestResult<HealthApiHealthGetResponses, unknown, ThrowOnError> => (options?.client ?? client).get<HealthApiHealthGetResponses, unknown, ThrowOnError>({ url: '/api/health', ...options });
+export const healthCheck = <ThrowOnError extends boolean = false>(options?: Options<HealthCheckData, ThrowOnError>): RequestResult<HealthCheckResponses, unknown, ThrowOnError> => (options?.client ?? client).get<HealthCheckResponses, unknown, ThrowOnError>({ url: '/api/health', ...options });
 
 /**
  * Me
  *
  * Return the signed-in user. The answer is 401 when nobody is signed in.
  */
-export const meApiV1MeGet = <ThrowOnError extends boolean = false>(options?: Options<MeApiV1MeGetData, ThrowOnError>): RequestResult<MeApiV1MeGetResponses, MeApiV1MeGetErrors, ThrowOnError> => (options?.client ?? client).get<MeApiV1MeGetResponses, MeApiV1MeGetErrors, ThrowOnError>({ url: '/api/v1/me', ...options });
+export const usersMe = <ThrowOnError extends boolean = false>(options?: Options<UsersMeData, ThrowOnError>): RequestResult<UsersMeResponses, UsersMeErrors, ThrowOnError> => (options?.client ?? client).get<UsersMeResponses, UsersMeErrors, ThrowOnError>({ url: '/api/v1/me', ...options });
