@@ -37,7 +37,7 @@ test('the app shows the sign-in screen when nobody is signed in', async () => {
 
   renderWithQueryClient(<App />)
 
-  const link = await screen.findByRole('link', { name: 'Sign in with Google' })
+  const link = await screen.findByRole('link', { name: 'Continue with Google' })
   expect(link).toHaveAttribute('href', '/api/auth/google/login')
   // A person who is not signed in did nothing wrong, so the screen shows no error.
   expect(screen.queryByRole('alert')).not.toBeInTheDocument()
@@ -51,7 +51,7 @@ test('the app shows the name of the signed-in user', async () => {
   expect(
     await screen.findByRole('heading', { level: 1, name: 'Welcome, Ada Lovelace' }),
   ).toBeInTheDocument()
-  expect(screen.queryByRole('link', { name: 'Sign in with Google' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('link', { name: 'Continue with Google' })).not.toBeInTheDocument()
 })
 
 test('the app shows an error message when the backend does not answer', async () => {
@@ -63,7 +63,7 @@ test('the app shows an error message when the backend does not answer', async ()
 
   expect(await screen.findByRole('alert')).toHaveTextContent('The server does not answer.')
   // The person is possibly signed in, so the screen does not ask for a sign-in.
-  expect(screen.queryByRole('link', { name: 'Sign in with Google' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('link', { name: 'Continue with Google' })).not.toBeInTheDocument()
 })
 
 test('the app shows an error message when the backend fails', async () => {
