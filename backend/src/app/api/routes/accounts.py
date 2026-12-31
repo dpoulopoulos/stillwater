@@ -13,6 +13,7 @@ router = APIRouter(
     responses={
         status.HTTP_401_UNAUTHORIZED: {"description": "Nobody is signed in."},
         status.HTTP_403_FORBIDDEN: {"description": "The sign-in gave no verified email address."},
+        status.HTTP_409_CONFLICT: {"description": "A different user has the email address of the sign-in."},
     },
 )
 

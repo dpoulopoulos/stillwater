@@ -32,3 +32,17 @@ def test_the_schema_has_the_data_routes() -> None:
 def test_the_schema_does_not_have_the_sign_in_routes() -> None:
     # The browser goes to these routes. A client that uses `fetch` cannot call them.
     assert [path for path in app.openapi()["paths"] if "/auth/" in path] == []
+
+
+def test_each_route_that_needs_the_user_tells_the_answers_of_the_sign_in() -> None:
+    operations = {
+        f"{method.upper()} {path}": operation
+        for path, methods in app.openapi()["paths"].items()
+        for method, operation in methods.items()
+        if path != "/api/health"
+    }
+
+    assert operations
+    for name, operation in operations.items():
+        # Nobody is signed in, the email is not verified, or a different user has the email.
+        assert {"401", "403", "409"} <= operation["responses"].keys(), name

@@ -40,6 +40,7 @@ def get_current_user(
     fastgate has no hook that runs after the sign-in, so the row is made here.
 
     The answer is 401 when nobody is signed in, and 403 when the sign-in gave no verified email.
+    The answer is 409 when a different user has the email of the sign-in.
     """
     return user_service.get_or_create(signed_in)
 
