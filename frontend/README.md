@@ -90,3 +90,29 @@ pnpm generate:api
 The command first writes the schema with a script of the backend, so it needs uv. It needs no database and no `.env` file. Then it makes the client again. Commit the changed files together with the change in the backend.
 
 Do not change `openapi.json` or the files in `src/api` by hand, because the command writes them again. ESLint and Prettier ignore them.
+
+## Loading data
+
+A component loads data from the backend with TanStack Query. The app has one query client, in `src/lib/query-client.ts`. The `Providers` component in `src/providers.tsx` puts the client around the app.
+
+For each route, the API client has ready options for a query, in `src/api/@tanstack/react-query.gen.ts`. Give the options to `useQuery`:
+
+```tsx
+import { useQuery } from '@tanstack/react-query'
+
+import { usersMeOptions } from '@/api/@tanstack/react-query.gen'
+
+function UserName() {
+  const { data, isPending, isError } = useQuery(usersMeOptions())
+
+  if (isPending) return <p>Loading</p>
+  if (isError) return <p>No user</p>
+  return <p>{data.name}</p>
+}
+```
+
+When a request fails, the error of the query is an `ApiError` from `src/lib/api-error.ts`. Its `status` is the status code of the answer, and its `body` is the body of the answer. The `status` is undefined when no answer came, for example with no network.
+
+The app tries a failed query three more times, with a wait before each try. It does not try again after an answer with a 4xx status, for example a 401 when nobody is signed in. The component gets that error at once.
+
+In a test, render such a component with `renderWithQueryClient` from `src/test/render.tsx`. Each call makes a new query client, so a test does not see the data of a different test. This client tries no query again, so a test sees each failure at once. Use `stubBackend` from `src/test/backend.ts` to give the backend a fixed answer.
