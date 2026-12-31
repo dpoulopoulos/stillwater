@@ -1,6 +1,6 @@
 from fastapi import APIRouter
 
-from app.api.routes import health, me
+from app.api.routes import accounts, health, me
 
 # The data routes. Scripts with an API token and the MCP server use them, so their paths are a promise.
 # The version lets us change the API later and keep the old one alive.
@@ -8,6 +8,7 @@ from app.api.routes import health, me
 # comes from the tag and the name of its function.
 v1_router = APIRouter(prefix="/v1")
 v1_router.include_router(me.router)
+v1_router.include_router(accounts.router)
 
 # All the routes of the backend are below /api. All the other paths are free for the frontend.
 # The health route has no version: only the host checks it, so it is not part of the API.

@@ -7,7 +7,10 @@ from fastapi import BackgroundTasks, Depends
 
 from app.database import SessionDep
 from app.models.user import User
+from app.repositories.account import AccountRepository
+from app.repositories.account_member import AccountMemberRepository
 from app.repositories.user import UserRepository
+from app.services.account import AccountService
 from app.services.user import UserService
 
 
@@ -43,3 +46,31 @@ def get_current_user(
 
 # Each route that needs the user asks for this, and not for the user of fastgate.
 CurrentUser = Annotated[User, Depends(get_current_user)]
+
+
+def get_account_repository(session: SessionDep) -> AccountRepository:
+    """Give an account repository that uses the session of the request."""
+    return AccountRepository(session)
+
+
+AccountRepositoryDep = Annotated[AccountRepository, Depends(get_account_repository)]
+
+
+def get_account_member_repository(session: SessionDep) -> AccountMemberRepository:
+    """Give an account member repository that uses the session of the request."""
+    return AccountMemberRepository(session)
+
+
+AccountMemberRepositoryDep = Annotated[AccountMemberRepository, Depends(get_account_member_repository)]
+
+
+def get_account_service(
+    session: SessionDep,
+    account_repository: AccountRepositoryDep,
+    account_member_repository: AccountMemberRepositoryDep,
+) -> AccountService:
+    """Give an account service that uses the session of the request."""
+    return AccountService(session, account_repository, account_member_repository)
+
+
+AccountServiceDep = Annotated[AccountService, Depends(get_account_service)]
