@@ -12,6 +12,7 @@ from app.exceptions import (
     AccountActionForbiddenError,
     AccountNotFoundError,
     ConflictError,
+    EmailInUseError,
     EmailNotVerifiedError,
     ForbiddenError,
     NotFoundError,
@@ -78,7 +79,7 @@ def test_a_new_error_needs_only_a_new_map_entry(error_app: FastAPI) -> None:
 
 
 def test_user_errors_map_to_their_statuses() -> None:
-    assert user_exception_mappings() == {EmailNotVerifiedError: 403}
+    assert user_exception_mappings() == {EmailNotVerifiedError: 403, EmailInUseError: 409}
 
 
 def test_a_sign_in_with_no_verified_email_gives_403_and_a_clear_message(error_app: FastAPI) -> None:
@@ -91,6 +92,19 @@ def test_a_sign_in_with_no_verified_email_gives_403_and_a_clear_message(error_ap
     assert response.status_code == 403
     assert response.json() == {"detail": EmailNotVerifiedError().message}
     assert "no verified email address" in response.json()["detail"]
+
+
+def test_an_email_that_a_different_user_has_gives_409_and_a_clear_message(error_app: FastAPI) -> None:
+    @error_app.get("/email-in-use", tags=["test"])
+    def email_in_use() -> None:
+        raise EmailInUseError()
+
+    response = TestClient(error_app).get("/email-in-use")
+
+    assert response.status_code == 409
+    assert response.json() == {
+        "detail": "A different user of Stillwater already has the email address of this sign-in."
+    }
 
 
 def test_account_errors_map_to_their_statuses() -> None:
