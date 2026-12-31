@@ -119,3 +119,27 @@ class AccountPublic(BaseModel):
     created_at: datetime
     # The role of the person who asks. Another member of the same account can see another role.
     role: AccountRole
+
+
+# The spaces at the two ends go first. No email address is longer than 320 characters.
+MemberEmail = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=320)]
+
+
+class AccountMemberCreate(BaseModel):
+    """What an owner sends to give a person access to an account.
+
+    The email only finds the person, so it has no rule for its shape. An email that no user has finds nobody.
+    """
+
+    email: MemberEmail
+    role: AccountRole
+
+
+class AccountMemberPublic(BaseModel):
+    """What a member of an account learns about a member of the same account."""
+
+    user_id: uuid.UUID
+    email: str
+    # Google does not always send a name, so the name can be empty.
+    name: str | None
+    role: AccountRole

@@ -2,7 +2,7 @@ import pytest
 from pydantic import ValidationError
 
 from app.currencies import CURRENCY_DECIMALS
-from app.models.account import AccountCreate, AccountType, AccountUpdate
+from app.models.account import AccountCreate, AccountMemberCreate, AccountRole, AccountType, AccountUpdate
 
 
 def messages_of(error: ValidationError) -> list[tuple[tuple[int | str, ...], str]]:
@@ -170,3 +170,51 @@ def test_a_change_of_a_field_that_a_client_cannot_set_is_refused(field: str) -> 
         AccountUpdate.model_validate({field: "a value"})
 
     assert messages_of(refusal.value) == [((field,), "Extra inputs are not permitted")]
+
+
+@pytest.mark.parametrize("role", AccountRole)
+def test_a_new_member_has_an_email_and_a_role(role: AccountRole) -> None:
+    member = AccountMemberCreate.model_validate({"email": "grace@example.com", "role": role.value})
+
+    assert (member.email, member.role) == ("grace@example.com", role)
+
+
+def test_the_spaces_at_the_two_ends_of_the_email_go() -> None:
+    member = AccountMemberCreate.model_validate({"email": " \t Grace@Example.com \n", "role": "reader"})
+
+    # The capital letters stay. The search of the user ignores them.
+    assert member.email == "Grace@Example.com"
+
+
+@pytest.mark.parametrize("email", ["", " ", " \t\n "])
+def test_an_empty_email_is_refused(email: str) -> None:
+    with pytest.raises(ValidationError) as refusal:
+        AccountMemberCreate.model_validate({"email": email, "role": "reader"})
+
+    assert messages_of(refusal.value) == [(("email",), "String should have at least 1 character")]
+
+
+def test_an_email_of_321_characters_is_refused() -> None:
+    with pytest.raises(ValidationError) as refusal:
+        AccountMemberCreate.model_validate({"email": "a" * 321, "role": "reader"})
+
+    assert messages_of(refusal.value) == [(("email",), "String should have at most 320 characters")]
+
+
+@pytest.mark.parametrize("role", ["", "admin", "Owner", "READER"])
+def test_a_role_that_is_not_in_the_list_is_refused(role: str) -> None:
+    with pytest.raises(ValidationError) as refusal:
+        AccountMemberCreate.model_validate({"email": "grace@example.com", "role": role})
+
+    assert messages_of(refusal.value) == [(("role",), "Input should be 'owner', 'writer' or 'reader'")]
+
+
+@pytest.mark.parametrize("field", ["email", "role"])
+def test_each_field_of_a_new_member_is_necessary(field: str) -> None:
+    values = {"email": "grace@example.com", "role": "reader"}
+    del values[field]
+
+    with pytest.raises(ValidationError) as refusal:
+        AccountMemberCreate.model_validate(values)
+
+    assert messages_of(refusal.value) == [((field,), "Field required")]
