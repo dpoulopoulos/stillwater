@@ -26,10 +26,23 @@ declare module '@tanstack/react-query' {
   }
 }
 
+/** Give the text of one entry of a validation refusal, as a sentence. */
+function entryMessage(entry: unknown): string | undefined {
+  if (typeof entry !== 'object' || entry === null || !('msg' in entry)) return undefined
+  if (typeof entry.msg !== 'string' || entry.msg === '') return undefined
+  // Not each message of Pydantic ends with a period.
+  return /[.!?]$/.test(entry.msg) ? entry.msg : `${entry.msg}.`
+}
+
 /** Make the message of a refusal. FastAPI puts the reason in `detail`, but not always as text. */
 function refusalMessage(body: unknown, status: number | undefined): string {
   if (typeof body === 'object' && body !== null && 'detail' in body) {
     if (typeof body.detail === 'string') return body.detail
+    // A validation refusal has one entry for each value that breaks a rule.
+    if (Array.isArray(body.detail)) {
+      const messages = body.detail.map(entryMessage).filter((message) => message !== undefined)
+      if (messages.length > 0) return messages.join(' ')
+    }
   }
   return `The request failed with status ${status}.`
 }

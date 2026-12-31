@@ -89,6 +89,38 @@ test('the API error keeps the text of an answer that is not JSON', async () => {
   })
 })
 
+test('the API error has the messages of the values that the backend refuses', async () => {
+  // FastAPI gives one entry for each value that breaks a rule.
+  const refusal = {
+    detail: [
+      {
+        type: 'string_too_short',
+        loc: ['body', 'name'],
+        msg: 'String should have at least 1 character',
+      },
+      {
+        type: 'currency_unknown',
+        loc: ['body', 'currency'],
+        msg: 'The currency must be an ISO 4217 code in capital letters, for example EUR.',
+      },
+    ],
+  }
+  stubBackend(refusal, 422)
+
+  const call = accountsCreate({
+    body: { name: '', type: 'current', currency: 'eur' },
+    throwOnError: true,
+  })
+
+  await expect(call).rejects.toBeInstanceOf(ApiError)
+  await expect(call).rejects.toMatchObject({
+    message:
+      'String should have at least 1 character. The currency must be an ISO 4217 code in capital letters, for example EUR.',
+    status: 422,
+    body: refusal,
+  })
+})
+
 test('the API error has no status when no answer comes', async () => {
   const failure = new TypeError('Failed to fetch')
   vi.stubGlobal('fetch', async () => {
