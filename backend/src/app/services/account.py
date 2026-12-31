@@ -1,12 +1,28 @@
 import uuid
 
+from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session
 
-from app.exceptions import AccountActionForbiddenError, AccountNotFoundError
-from app.models.account import Account, AccountCreate, AccountMember, AccountPublic, AccountRole, AccountUpdate
+from app.exceptions import (
+    AccountActionForbiddenError,
+    AccountNotFoundError,
+    MemberEmailNotFoundError,
+    MemberExistsError,
+)
+from app.models.account import (
+    Account,
+    AccountCreate,
+    AccountMember,
+    AccountMemberCreate,
+    AccountMemberPublic,
+    AccountPublic,
+    AccountRole,
+    AccountUpdate,
+)
 from app.models.user import User
 from app.repositories.account import AccountRepository
 from app.repositories.account_member import AccountMemberRepository
+from app.repositories.user import UserRepository
 from app.rights import AccountAction, role_can
 
 
@@ -18,10 +34,13 @@ class AccountService:
         session: Session,
         account_repository: AccountRepository,
         account_member_repository: AccountMemberRepository,
+        user_repository: UserRepository,
     ) -> None:
         self.session = session
         self.account_repository = account_repository
         self.account_member_repository = account_member_repository
+        # The service only reads the users, to find the person that an owner shares an account with.
+        self.user_repository = user_repository
 
     def create(self, user: User, account_create: AccountCreate) -> AccountPublic:
         """Make an account, and make the person its owner.
@@ -78,6 +97,52 @@ class AccountService:
         self.account_repository.delete(account)
         self.session.commit()
 
+    def list_members(self, user: User, account_id: uuid.UUID) -> list[AccountMemberPublic]:
+        """Give each member of an account, in the order of the emails. Each member can read the list.
+
+        Raises:
+            AccountNotFoundError: If the account does not exist, or if the person is not a member of it.
+        """
+        self._get_for_action(user, account_id, AccountAction.READ)
+        members = self.account_member_repository.list_by_account(account_id)
+        return [self._member_to_public(member, person) for member, person in members]
+
+    def add_member(self, user: User, account_id: uuid.UUID, member_create: AccountMemberCreate) -> AccountMemberPublic:
+        """Give the person with the email access to an account, with the role. Only an owner can do this.
+
+        The access starts at once. The person does not accept an invitation.
+
+        The check of the role comes before the search of the email. So only an owner can learn from
+        this method if an email has signed in.
+
+        Raises:
+            AccountNotFoundError: If the account does not exist, or if the person is not a member of it.
+            AccountActionForbiddenError: If the person is a member, but not an owner.
+            MemberEmailNotFoundError: If no user has the email.
+            MemberExistsError: If the person with the email is already a member of the account.
+        """
+        self._get_for_action(user, account_id, AccountAction.MANAGE_MEMBERS)
+        person = self.user_repository.get_by_email(member_create.email)
+        if person is None:
+            raise MemberEmailNotFoundError()
+        # The rollback below removes the values of the row from the memory, so read the ID first.
+        person_id = person.id
+        if self.account_member_repository.get_by_account_and_user(account_id, person_id) is not None:
+            raise MemberExistsError()
+        try:
+            member = self.account_member_repository.save(
+                AccountMember(account_id=account_id, user_id=person_id, role=member_create.role)
+            )
+            self.session.commit()
+        except IntegrityError:
+            self.session.rollback()
+            if self.account_member_repository.get_by_account_and_user(account_id, person_id) is None:
+                # The cause was not a second row for this person.
+                raise
+            # A parallel request added the person first.
+            raise MemberExistsError() from None
+        return self._member_to_public(member, person)
+
     def _get_for_action(self, user: User, account_id: uuid.UUID, action: AccountAction) -> tuple[Account, AccountRole]:
         """Give the account and the role of the person, if the person can do the action with the account.
 
@@ -106,3 +171,8 @@ class AccountService:
             created_at=account.created_at,
             role=role,
         )
+
+    @staticmethod
+    def _member_to_public(member: AccountMember, person: User) -> AccountMemberPublic:
+        """Give the member as a client sees it, with the email and the name of its user."""
+        return AccountMemberPublic(user_id=person.id, email=person.email, name=person.name, role=member.role)

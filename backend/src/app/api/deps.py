@@ -69,9 +69,10 @@ def get_account_service(
     session: SessionDep,
     account_repository: AccountRepositoryDep,
     account_member_repository: AccountMemberRepositoryDep,
+    user_repository: UserRepositoryDep,
 ) -> AccountService:
     """Give an account service that uses the session of the request."""
-    return AccountService(session, account_repository, account_member_repository)
+    return AccountService(session, account_repository, account_member_repository, user_repository)
 
 
 AccountServiceDep = Annotated[AccountService, Depends(get_account_service)]

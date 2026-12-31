@@ -46,6 +46,7 @@ from app.services.user import UserService
 from app.settings import get_database_settings, get_settings
 from tests.fake_google import FakeGoogle
 from tests.fake_smtp import FakeSmtp
+from tests.late_account_member_repository import LateAccountMemberRepository
 from tests.late_user_repository import LateUserRepository
 from tests.silent_proxy import SilentProxy
 
@@ -206,7 +207,20 @@ def account(session: Session) -> Account:
 @pytest.fixture
 def account_service(session: Session) -> AccountService:
     """Give a test an account service. The `session` fixture removes its rows after the test."""
-    return AccountService(session, AccountRepository(session), AccountMemberRepository(session))
+    return AccountService(
+        session, AccountRepository(session), AccountMemberRepository(session), UserRepository(session)
+    )
+
+
+@pytest.fixture
+def late_account_service(session: Session) -> AccountService:
+    """Give a test an account service that finds no member at its first search.
+
+    It acts as the second of two parallel requests that add the same person does.
+    """
+    return AccountService(
+        session, AccountRepository(session), LateAccountMemberRepository(session), UserRepository(session)
+    )
 
 
 @pytest.fixture
