@@ -1,6 +1,6 @@
 # The development image of the frontend.
 # Compose mounts the frontend folder over /app, so a change in the code shows at once.
-FROM node:24-slim
+FROM node:26-slim
 
 # Corepack installs the pnpm version that package.json pins.
 # Node 25 and later do not include Corepack, so install it with npm.
