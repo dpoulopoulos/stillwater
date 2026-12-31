@@ -1,7 +1,7 @@
 import uuid
 from collections.abc import Callable
 
-from sqlmodel import Session
+from sqlmodel import Session, select
 
 from app.models.account import Account, AccountMember, AccountRole
 from app.models.user import User
@@ -142,3 +142,29 @@ def test_the_repository_gives_real_roles_and_not_plain_text(
     assert found is not None
     assert type(found[1]) is AccountRole
     assert type(listed_role) is AccountRole
+
+
+def test_delete_removes_the_account_and_its_member_rows(
+    session: Session,
+    account: Account,
+    stored_ada: User,
+    stored_grace: User,
+    add_account: Callable[[str], Account],
+    add_member: Callable[[Account, User, AccountRole], AccountMember],
+) -> None:
+    savings = add_account("Rainy day")
+    add_member(account, stored_ada, AccountRole.OWNER)
+    add_member(account, stored_grace, AccountRole.READER)
+    add_member(savings, stored_ada, AccountRole.OWNER)
+    account_id = account.id
+    repository = AccountRepository(session)
+
+    repository.delete(account)
+
+    # Remove the rows from the memory of the session, so the next lines read the rows of the database.
+    session.expire_all()
+    assert repository.get_by_id(account_id) is None
+    assert session.exec(select(AccountMember).where(AccountMember.account_id == account_id)).all() == []
+    # The other account of the person stays.
+    assert repository.list_by_user(stored_ada.id) == [(savings, AccountRole.OWNER)]
+    assert repository.list_by_user(stored_grace.id) == []
