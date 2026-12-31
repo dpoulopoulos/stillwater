@@ -15,8 +15,10 @@ from app.exceptions import (
     EmailInUseError,
     EmailNotVerifiedError,
     ForbiddenError,
+    LastOwnerError,
     MemberEmailNotFoundError,
     MemberExistsError,
+    MemberNotFoundError,
     NotFoundError,
     ServiceError,
     ValidationError,
@@ -115,6 +117,8 @@ def test_account_errors_map_to_their_statuses() -> None:
         AccountActionForbiddenError: 403,
         MemberEmailNotFoundError: 404,
         MemberExistsError: 409,
+        MemberNotFoundError: 404,
+        LastOwnerError: 409,
     }
 
 
@@ -160,3 +164,27 @@ def test_a_member_who_is_already_in_the_account_gives_409_and_a_clear_message(er
 
     assert response.status_code == 409
     assert response.json() == {"detail": "This person is already a member of the account."}
+
+
+def test_a_member_that_is_not_found_gives_404_and_a_clear_message(error_app: FastAPI) -> None:
+    @error_app.get("/member-not-found", tags=["test"])
+    def member_not_found() -> None:
+        raise MemberNotFoundError()
+
+    response = TestClient(error_app).get("/member-not-found")
+
+    assert response.status_code == 404
+    assert response.json() == {"detail": "The account has no member with this ID."}
+
+
+def test_an_account_that_loses_its_last_owner_gives_409_and_a_clear_message(error_app: FastAPI) -> None:
+    @error_app.get("/last-owner", tags=["test"])
+    def last_owner() -> None:
+        raise LastOwnerError()
+
+    response = TestClient(error_app).get("/last-owner")
+
+    assert response.status_code == 409
+    assert response.json() == {
+        "detail": "An account must have one owner or more. Make a different member an owner first."
+    }
