@@ -1,0 +1,76 @@
+name: Migrations
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+# A new push to a pull request makes the run in progress obsolete. Each push to
+# main has its own group, because a group also cancels a run that still waits.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+# The round trip: apply all the migrations, undo them, and apply them again.
+# Each part is a step of its own, so a failure shows which part broke.
+jobs:
+  round-trip:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    # Each run gets a new, empty database. The values are the same as in compose.yaml.
+    services:
+      postgres:
+        image: postgres:19
+        env:
+          POSTGRES_USER: stillwater
+          POSTGRES_PASSWORD: stillwater
+          POSTGRES_DB: stillwater
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U stillwater -d stillwater"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql+psycopg://stillwater:stillwater@localhost:5432/stillwater
+    steps:
+      - uses: actions/checkout@v7
+
+      # uv reads the Python version from backend/.python-version.
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v10.4.2
+        with:
+          version-file: backend/pyproject.toml
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+
+      - name: Install dependencies
+        run: uv sync --locked
+
+      - name: Apply the migrations
+        run: uv run alembic upgrade head
+
+      # Fails on a table or a column that has no migration.
+      - name: Compare the models with the database
+        run: uv run alembic check
+
+      - name: Undo the migrations
+        run: uv run alembic downgrade base
+
+      # Fails when a downgrade did not remove an object, and names the object.
+      - name: Check that the database is empty
+        run: uv run python -m scripts.check_empty_database
+
+      - name: Apply the migrations again
+        run: uv run alembic upgrade head
+
+      # Fails when the second run did not give the same database as the first.
+      - name: Compare the models with the database again
+        run: uv run alembic check
