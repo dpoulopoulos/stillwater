@@ -32,3 +32,21 @@ class AccountMemberRepository(BaseRepository[AccountMember]):
             .order_by(func.lower(User.email))
         )
         return [(member, user) for member, user in self.session.exec(statement).all()]
+
+    def list_by_account_for_update(self, account_id: uuid.UUID) -> list[AccountMember]:
+        """Give each member row of the account, and lock the rows until the transaction ends.
+
+        A second request that asks for the same rows waits. Then it gets the rows as the first request
+        left them. Use it before a change that depends on more than one member, for example on the
+        number of the owners.
+        """
+        statement = (
+            select(AccountMember)
+            .where(AccountMember.account_id == account_id)
+            # Each request locks the rows in the same order, so two requests cannot wait for each other.
+            .order_by(col(AccountMember.id))
+            .with_for_update()
+            # Without this, a row that the session already has keeps its old values.
+            .execution_options(populate_existing=True)
+        )
+        return list(self.session.exec(statement).all())
