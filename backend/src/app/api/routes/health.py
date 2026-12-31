@@ -8,7 +8,7 @@ from app.database import SessionDep
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter()
+router = APIRouter(tags=["health"])
 
 
 @router.get("/health")

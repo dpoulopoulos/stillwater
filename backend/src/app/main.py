@@ -55,7 +55,13 @@ def create_app(google: Provider | None = None) -> FastAPI:
     # its own prefix, so a second provider can come later.
     # The browser goes to these routes, and each one answers with a redirect. A client that uses
     # `fetch` cannot call them. So they are not in the schema, and the API client has no function for them.
-    app.include_router(create_router(google), prefix=f"{api_router.prefix}/auth/google", include_in_schema=False)
+    # fastgate gives its routes no tag, so the tag is here.
+    app.include_router(
+        create_router(google),
+        prefix=f"{api_router.prefix}/auth/google",
+        tags=["auth"],
+        include_in_schema=False,
+    )
     return app
 
 
