@@ -24,6 +24,14 @@ def test_welcome_email_says_that_the_account_is_ready(outbox: list[EmailMessage]
     assert "Your Stillwater account is ready." in html_of(message)
 
 
+def test_welcome_email_has_the_logo_above_the_content(outbox: list[EmailMessage], user_id: uuid.UUID) -> None:
+    welcome.send_welcome_email(user_id, "ada@example.com", "Ada Lovelace")
+
+    html = html_of(outbox[0])
+    # The mark is a round box, and the name of the app comes after it.
+    assert html.index("border-radius:50%") < html.index("Stillwater</td>") < html.index("<h1 ")
+
+
 def test_welcome_email_greets_the_user_by_name(outbox: list[EmailMessage], user_id: uuid.UUID) -> None:
     welcome.send_welcome_email(user_id, "ada@example.com", "Ada Lovelace")
 
