@@ -1,10 +1,14 @@
 {% extends "base.html" %}
-{% from "components.html" import heading, paragraph %}
+{% from "components.html" import feature, heading, paragraph %}
 
 {% block preview %}Your Stillwater account is ready.{% endblock %}
 
 {% block content %}
 {% call heading() %}{{ subject }}{% endcall %}
 {% call paragraph() %}{% if name %}Hello {{ name }},{% else %}Hello,{% endif %}{% endcall %}
-{% call paragraph() %}Your Stillwater account is ready. You can sign in at any time.{% endcall %}
+{% call paragraph() %}Your Stillwater account is ready. Get started with:{% endcall %}
+{% for item in features %}
+{% call feature(item.icon, item.title) %}{{ item.text }}{% endcall %}
+{% endfor %}
+{% call paragraph() %}You can sign in at any time.{% endcall %}
 {% endblock %}

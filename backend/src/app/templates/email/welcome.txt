@@ -1,3 +1,8 @@
 {% if name %}Hello {{ name }},{% else %}Hello,{% endif %}
 
-Your Stillwater account is ready. You can sign in at any time.
+Your Stillwater account is ready. Get started with:
+
+{% for item in features -%}
+- {{ item.title }}: {{ item.text }}
+{% endfor %}
+You can sign in at any time.
