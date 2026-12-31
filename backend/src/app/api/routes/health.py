@@ -12,7 +12,7 @@ router = APIRouter(tags=["health"])
 
 
 @router.get("/health")
-def health(session: SessionDep) -> dict[str, str]:
+def check(session: SessionDep) -> dict[str, str]:
     """Report that the app is up and that the database answers."""
     try:
         session.exec(select(1))
