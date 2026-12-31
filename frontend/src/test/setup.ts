@@ -19,3 +19,15 @@ afterEach(() => {
 // A browser adds the address of the page to the path of a request. Node, which runs the
 // tests, cannot do that. So the tests give the API client a full address.
 client.setConfig({ baseUrl: 'http://localhost' })
+
+// jsdom has no layout, so it does not have these two functions of a browser. The list of
+// the currency picker calls them. Nothing has a size in a test, so they do nothing.
+// A test file that runs in Node has no DOM, and needs neither.
+if (typeof Element !== 'undefined') {
+  globalThis.ResizeObserver ??= class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  }
+  Element.prototype.scrollIntoView ??= () => {}
+}
