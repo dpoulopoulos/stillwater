@@ -18,6 +18,16 @@ export class ApiError extends Error {
   }
 }
 
+/** Make the text that a screen shows to the person for a request that failed. */
+export function failureText(error: ApiError): string {
+  // No answer came, or the backend failed. The message of such an error is not for a person.
+  if (error.status === undefined || error.status >= 500) {
+    return 'The server does not answer. Load the page again in a moment.'
+  }
+  // The backend refused the request, and its message tells the reason.
+  return error.message
+}
+
 // TanStack Query gives this type to the error of each query. The query options of the API
 // client throw on a failure, so the rule below makes the type true.
 declare module '@tanstack/react-query' {

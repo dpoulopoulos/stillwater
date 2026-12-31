@@ -4,7 +4,7 @@ import type { ReactNode } from 'react'
 import { usersMeOptions } from '@/api/@tanstack/react-query.gen'
 import { HomePage } from '@/components/home-page'
 import { SignInScreen } from '@/components/sign-in-screen'
-import type { ApiError } from '@/lib/api-error'
+import { failureText } from '@/lib/api-error'
 
 /** A screen with one message in its center. */
 function Message({ children }: { children: ReactNode }) {
@@ -13,16 +13,6 @@ function Message({ children }: { children: ReactNode }) {
       {children}
     </main>
   )
-}
-
-/** Make the text for a request for the user that failed. */
-function failureText(error: ApiError): string {
-  // No answer came, or the backend failed. The message of such an error is not for a person.
-  if (error.status === undefined || error.status >= 500) {
-    return 'The server does not answer. Load the page again in a moment.'
-  }
-  // The backend refused the person, and its message tells the reason.
-  return error.message
 }
 
 function App() {
