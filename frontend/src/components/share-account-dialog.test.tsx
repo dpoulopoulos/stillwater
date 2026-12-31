@@ -173,3 +173,126 @@ test.each(['owner', 'writer', 'reader'] as const)('a %s sees the members', async
   const list = await screen.findByRole('list', { name: 'Members' })
   expect(within(list).getAllByRole('listitem')).toHaveLength(2)
 })
+
+/** Put an email in the form, select a role, and send the form. */
+async function addMember(email: string, role?: string) {
+  await userEvent.type(await screen.findByRole('textbox', { name: 'Email' }), email)
+  if (role) await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Role' }), role)
+  await userEvent.click(screen.getByRole('button', { name: 'Add' }))
+}
+
+test('an owner sees the form that adds a member', async () => {
+  stubRoutes({ [`GET ${MEMBERS_PATH}`]: { body: [adaMember] } })
+
+  renderDialog()
+
+  expect(await screen.findByRole('textbox', { name: 'Email' })).toHaveValue('')
+  // The role with the fewest rights is the first selection.
+  expect(screen.getByRole('combobox', { name: 'Role' })).toHaveValue('reader')
+  expect(screen.getByRole('button', { name: 'Add' })).toBeInTheDocument()
+})
+
+test('the form tells what each role can do', async () => {
+  stubRoutes({ [`GET ${MEMBERS_PATH}`]: { body: [adaMember] } })
+
+  renderDialog()
+
+  expect(await screen.findByText('Has every right.')).toBeInTheDocument()
+  expect(screen.getByText('Can read and write.')).toBeInTheDocument()
+  expect(screen.getByText('Can only read.')).toBeInTheDocument()
+})
+
+test.each(['writer', 'reader'] as const)(
+  'a %s does not see the form that adds a member',
+  async (role) => {
+    stubRoutes({ [`GET ${MEMBERS_PATH}`]: { body: [{ ...adaMember, role }, hedy] } })
+
+    renderDialog({ ...everyday, role })
+
+    await screen.findByRole('list', { name: 'Members' })
+    expect(screen.queryByRole('textbox', { name: 'Email' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('combobox', { name: 'Role' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Add' })).not.toBeInTheDocument()
+  },
+)
+
+test('the form sends the email and the role to the backend', async () => {
+  const backend = stubRoutes({
+    [`GET ${MEMBERS_PATH}`]: { body: [adaMember] },
+    [`POST ${MEMBERS_PATH}`]: { body: { ...grace, role: 'writer' }, status: 201 },
+  })
+  renderDialog()
+
+  await addMember('grace@example.com', 'Writer')
+
+  const request = backend.mock.calls[1][0]
+  expect(request.method).toBe('POST')
+  expect(new URL(request.url).pathname).toBe(MEMBERS_PATH)
+  expect(await request.json()).toEqual({ email: 'grace@example.com', role: 'writer' })
+})
+
+test('the dialog shows a new member with the selected role, with no reload of the page', async () => {
+  // The backend keeps the members, as the real one does.
+  const saved = [adaMember]
+  const backend = stubRoutes({
+    [`GET ${MEMBERS_PATH}`]: () => ({ body: [...saved] }),
+    [`POST ${MEMBERS_PATH}`]: () => {
+      saved.push({ ...grace, role: 'writer' })
+      return { body: { ...grace, role: 'writer' }, status: 201 }
+    },
+  })
+  const onOpenChange = renderDialog()
+
+  await addMember('grace@example.com', 'Writer')
+
+  const row = await findMember('grace@example.com')
+  expect(within(row).getByText('Writer')).toBeInTheDocument()
+  // The dialog stays open, and the form is ready for the next person.
+  expect(onOpenChange).not.toHaveBeenCalled()
+  expect(screen.getByRole('textbox', { name: 'Email' })).toHaveValue('')
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  // The dialog asked the backend again after the save.
+  expect(backend.mock.calls.map(([request]) => request.method)).toEqual(['GET', 'POST', 'GET'])
+})
+
+test.each([
+  ['nobody signed in with the email', 404, 'Nobody with this email has signed in to Stillwater.'],
+  ['the person is already a member', 409, 'This person is already a member of the account.'],
+])('the form shows the message of the backend when %s', async (_case, status, detail) => {
+  stubRoutes({
+    [`GET ${MEMBERS_PATH}`]: { body: [adaMember] },
+    [`POST ${MEMBERS_PATH}`]: { body: { detail }, status },
+  })
+  renderDialog()
+
+  await addMember('grace@example.com')
+
+  expect(await screen.findByRole('alert')).toHaveTextContent(detail)
+  // The form keeps the email, so the person can correct it.
+  expect(screen.getByRole('textbox', { name: 'Email' })).toHaveValue('grace@example.com')
+  expect(screen.getByRole('button', { name: 'Add' })).toBeEnabled()
+})
+
+test('the form shows an error message when the backend fails', async () => {
+  stubRoutes({
+    [`GET ${MEMBERS_PATH}`]: { body: [adaMember] },
+    [`POST ${MEMBERS_PATH}`]: { body: { detail: 'Internal Server Error' }, status: 500 },
+  })
+  renderDialog()
+
+  await addMember('grace@example.com')
+
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'The server does not answer. Try again in a moment.',
+  )
+})
+
+test('the form sends no request without an email', async () => {
+  const backend = stubRoutes({ [`GET ${MEMBERS_PATH}`]: { body: [adaMember] } })
+  renderDialog()
+
+  await userEvent.click(await screen.findByRole('button', { name: 'Add' }))
+
+  expect(screen.getByRole('textbox', { name: 'Email' })).toBeInvalid()
+  expect(backend).toHaveBeenCalledTimes(1)
+})
