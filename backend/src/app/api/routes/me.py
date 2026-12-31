@@ -5,7 +5,7 @@ from fastgate import User, current_user
 
 from app.models.user import UserPublic
 
-router = APIRouter()
+router = APIRouter(tags=["users"])
 
 
 # The docs do not learn the 401 from the dependency, so it is here.
