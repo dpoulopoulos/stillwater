@@ -11,3 +11,23 @@ export function stubBackend(body: unknown, status = 200) {
   vi.stubGlobal('fetch', backend)
   return backend
 }
+
+/** One answer of the backend: the body and the status code. The status is 200 by default. */
+type Answer = { body: unknown; status?: number }
+
+/**
+ * Put a backend with one answer for each route in the place of `fetch`. The key of a route is
+ * its method and its path, for example `GET /api/v1/accounts`. A function gives a new answer
+ * for each request, so the answer of a route can change during a test. A route that is not
+ * in the list answers 404. Return the mock, to read the requests.
+ */
+export function stubRoutes(routes: Record<string, Answer | ((request: Request) => Answer)>) {
+  const backend = vi.fn<(request: Request) => Promise<Response>>(async (request) => {
+    const route = routes[`${request.method} ${new URL(request.url).pathname}`]
+    if (route === undefined) return Response.json({ detail: 'Not Found' }, { status: 404 })
+    const { body, status = 200 } = typeof route === 'function' ? route(request) : route
+    return Response.json(body, { status })
+  })
+  vi.stubGlobal('fetch', backend)
+  return backend
+}
