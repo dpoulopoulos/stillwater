@@ -1,0 +1,103 @@
+import { screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { expect, test } from 'vitest'
+
+import type { AccountPublic } from '@/api'
+import { AccountList } from '@/components/account-list'
+import { stubRoutes } from '@/test/backend'
+import { renderWithQueryClient } from '@/test/render'
+
+const everyday: AccountPublic = {
+  id: '0b9d4c1e-2f3a-4b5c-8d6e-7f8a9b0c1d2e',
+  name: 'Everyday',
+  type: 'current',
+  currency: 'EUR',
+  created_at: '2026-12-31T10:00:00Z',
+  role: 'owner',
+}
+
+const card: AccountPublic = {
+  id: '1c0e5d2f-3a4b-4c6d-9e7f-8a9b0c1d2e3f',
+  name: 'Travel card',
+  type: 'credit_card',
+  currency: 'USD',
+  created_at: '2026-12-31T11:00:00Z',
+  // A second person shared this account.
+  role: 'reader',
+}
+
+test('the list asks the backend for the accounts', async () => {
+  const backend = stubRoutes({ 'GET /api/v1/accounts': { body: [everyday] } })
+
+  renderWithQueryClient(<AccountList />)
+
+  await screen.findByRole('list', { name: 'Accounts' })
+  expect(backend).toHaveBeenCalledTimes(1)
+  expect(backend.mock.calls[0][0].method).toBe('GET')
+})
+
+test('the list shows the name, the type, the currency and the role of each account', async () => {
+  stubRoutes({ 'GET /api/v1/accounts': { body: [everyday, card] } })
+
+  renderWithQueryClient(<AccountList />)
+
+  const list = await screen.findByRole('list', { name: 'Accounts' })
+  const [first, second] = within(list).getAllByRole('listitem')
+  expect(within(first).getByText('Everyday')).toBeInTheDocument()
+  expect(within(first).getByText('Current')).toBeInTheDocument()
+  expect(within(first).getByText('EUR')).toBeInTheDocument()
+  expect(within(first).getByText('Owner')).toBeInTheDocument()
+  expect(within(second).getByText('Travel card')).toBeInTheDocument()
+  // The backend writes this type as `credit_card`.
+  expect(within(second).getByText('Credit card')).toBeInTheDocument()
+  expect(within(second).getByText('USD')).toBeInTheDocument()
+  expect(within(second).getByText('Reader')).toBeInTheDocument()
+})
+
+test('the list shows a loading state while the request runs', async () => {
+  stubRoutes({ 'GET /api/v1/accounts': { body: [everyday] } })
+
+  renderWithQueryClient(<AccountList />)
+
+  expect(screen.getByRole('status')).toHaveTextContent('Loading the accounts')
+  // The loading state goes away when the answer comes.
+  await screen.findByRole('list', { name: 'Accounts' })
+  expect(screen.queryByRole('status')).not.toBeInTheDocument()
+})
+
+test('the list shows a text when the person has no accounts', async () => {
+  stubRoutes({ 'GET /api/v1/accounts': { body: [] } })
+
+  renderWithQueryClient(<AccountList />)
+
+  expect(await screen.findByText('You have no accounts.')).toBeInTheDocument()
+  expect(screen.queryByRole('list')).not.toBeInTheDocument()
+  // An empty list is not a failure.
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+})
+
+test('the list shows an error message when the backend fails', async () => {
+  stubRoutes({ 'GET /api/v1/accounts': { body: { detail: 'Internal Server Error' }, status: 500 } })
+
+  renderWithQueryClient(<AccountList />)
+
+  expect(await screen.findByRole('alert')).toHaveTextContent('The server does not answer.')
+  expect(screen.queryByRole('list')).not.toBeInTheDocument()
+})
+
+test('the list loads again when the person asks for it after a failure', async () => {
+  let works = false
+  stubRoutes({
+    'GET /api/v1/accounts': () =>
+      works ? { body: [everyday] } : { body: { detail: 'Internal Server Error' }, status: 500 },
+  })
+  renderWithQueryClient(<AccountList />)
+  await screen.findByRole('alert')
+
+  works = true
+  await userEvent.click(screen.getByRole('button', { name: 'Try again' }))
+
+  const list = await screen.findByRole('list', { name: 'Accounts' })
+  expect(within(list).getByText('Everyday')).toBeInTheDocument()
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+})

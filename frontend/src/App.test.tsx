@@ -2,7 +2,7 @@ import { screen } from '@testing-library/react'
 import { expect, test, vi } from 'vitest'
 
 import App from '@/App'
-import { stubBackend } from '@/test/backend'
+import { stubBackend, stubRoutes } from '@/test/backend'
 import { renderWithQueryClient } from '@/test/render'
 
 const ada = {
@@ -11,25 +11,33 @@ const ada = {
   name: 'Ada Lovelace',
 }
 
+/** Put a backend for a signed-in person with no accounts in the place of `fetch`. */
+function stubSignedIn() {
+  return stubRoutes({
+    'GET /api/v1/me': { body: ada },
+    'GET /api/v1/accounts': { body: [] },
+  })
+}
+
 test('the app asks the backend for the signed-in user at the start', async () => {
-  const backend = stubBackend(ada)
+  const backend = stubSignedIn()
 
   renderWithQueryClient(<App />)
 
   await screen.findByRole('heading', { level: 1 })
-  expect(backend).toHaveBeenCalledTimes(1)
+  // The first request tells who the person is. The home page sends the others.
   expect(new URL(backend.mock.calls[0][0].url).pathname).toBe('/api/v1/me')
 })
 
 test('the app shows a loading state while the request runs', async () => {
-  stubBackend(ada)
+  stubSignedIn()
 
   renderWithQueryClient(<App />)
 
-  expect(screen.getByRole('status')).toHaveTextContent('Loading')
-  // The loading state goes away when the answer comes.
+  expect(screen.getByRole('status')).toHaveTextContent('Loading…')
+  // The loading state goes away when the answer comes. The home page then loads its own data.
   await screen.findByRole('heading', { level: 1 })
-  expect(screen.queryByRole('status')).not.toBeInTheDocument()
+  expect(screen.queryByText('Loading…')).not.toBeInTheDocument()
 })
 
 test('the app shows the sign-in screen when nobody is signed in', async () => {
@@ -44,13 +52,15 @@ test('the app shows the sign-in screen when nobody is signed in', async () => {
 })
 
 test('the app shows the name of the signed-in user', async () => {
-  stubBackend(ada)
+  stubSignedIn()
 
   renderWithQueryClient(<App />)
 
   expect(
     await screen.findByRole('heading', { level: 1, name: 'Welcome, Ada Lovelace' }),
   ).toBeInTheDocument()
+  // The home page shows the accounts of the person. This person has none.
+  expect(await screen.findByText('You have no accounts.')).toBeInTheDocument()
   expect(screen.queryByRole('link', { name: 'Continue with Google' })).not.toBeInTheDocument()
 })
 
