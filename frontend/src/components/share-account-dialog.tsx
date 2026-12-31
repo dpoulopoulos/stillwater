@@ -1,7 +1,12 @@
-import { useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { type SubmitEvent, useState } from 'react'
 
-import type { AccountMemberPublic, AccountPublic, UserPublic } from '@/api'
-import { accountsListMembersOptions } from '@/api/@tanstack/react-query.gen'
+import type { AccountMemberPublic, AccountPublic, AccountRole, UserPublic } from '@/api'
+import {
+  accountsAddMemberMutation,
+  accountsListMembersOptions,
+  accountsListMembersQueryKey,
+} from '@/api/@tanstack/react-query.gen'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -10,8 +15,92 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
-import { ACCOUNT_ROLE_NAMES } from '@/lib/account-names'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
+import { ACCOUNT_ROLE_NAMES, ACCOUNT_ROLE_TEXTS, ACCOUNT_ROLES } from '@/lib/account-names'
 import { saveFailureText } from '@/lib/api-error'
+
+/**
+ * The form that gives a person access to an account. Only an owner sees it. The dialog
+ * stays open after a save, so the owner sees the new member in the list.
+ */
+function AddMemberForm({ account }: { account: AccountPublic }) {
+  const [email, setEmail] = useState('')
+  // The role with the fewest rights is the first selection. So an owner does not give a
+  // right by accident.
+  const [role, setRole] = useState<AccountRole>('reader')
+
+  const queryClient = useQueryClient()
+  const add = useMutation({
+    ...accountsAddMemberMutation(),
+    // Load the members again, and wait for them. So the list shows the new member when
+    // the form becomes empty.
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({
+        queryKey: accountsListMembersQueryKey({ path: { account_id: account.id } }),
+      })
+      setEmail('')
+    },
+  })
+
+  function save(event: SubmitEvent<HTMLFormElement>) {
+    event.preventDefault()
+    add.mutate({ path: { account_id: account.id }, body: { email, role } })
+  }
+
+  return (
+    <form onSubmit={save} className="grid gap-3">
+      <div className="flex items-end gap-2">
+        <div className="grid min-w-0 flex-1 gap-2">
+          <Label htmlFor="member-email">Email</Label>
+          {/* Only a person who signed in before can become a member. The backend finds the
+              person by this email. */}
+          <Input
+            id="member-email"
+            type="email"
+            value={email}
+            onChange={(event) => setEmail(event.target.value)}
+            placeholder="person@example.com"
+            autoComplete="off"
+            required
+          />
+        </div>
+        <div className="grid gap-2">
+          <Label htmlFor="member-role">Role</Label>
+          <NativeSelect
+            id="member-role"
+            value={role}
+            onChange={(event) => setRole(event.target.value as AccountRole)}
+          >
+            {ACCOUNT_ROLES.map((value) => (
+              <NativeSelectOption key={value} value={value}>
+                {ACCOUNT_ROLE_NAMES[value]}
+              </NativeSelectOption>
+            ))}
+          </NativeSelect>
+        </div>
+        <Button type="submit" disabled={add.isPending}>
+          {add.isPending ? 'Adding…' : 'Add'}
+        </Button>
+      </div>
+      <dl className="grid grid-cols-[auto_1fr] gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
+        {ACCOUNT_ROLES.map((value) => (
+          // A `div` around each pair is correct HTML, and `contents` keeps the two in the grid.
+          <div key={value} className="contents">
+            <dt className="font-medium">{ACCOUNT_ROLE_NAMES[value]}</dt>
+            <dd>{ACCOUNT_ROLE_TEXTS[value]}</dd>
+          </div>
+        ))}
+      </dl>
+      {add.isError && (
+        <p role="alert" className="text-destructive">
+          {saveFailureText(add.error)}
+        </p>
+      )}
+    </form>
+  )
+}
 
 /** One member in the list. `isSelf` tells that the member is the person who looks. */
 function MemberItem({ member, isSelf }: { member: AccountMemberPublic; isSelf: boolean }) {
@@ -35,8 +124,8 @@ function MemberItem({ member, isSelf }: { member: AccountMemberPublic; isSelf: b
   )
 }
 
-/** The members of an account. Each member can read the list. */
-function MemberList({ account, user }: { account: AccountPublic; user: UserPublic }) {
+/** The members of an account. Each member can read the list. An owner also gets the form. */
+function Members({ account, user }: { account: AccountPublic; user: UserPublic }) {
   const {
     data: members,
     error,
@@ -67,17 +156,27 @@ function MemberList({ account, user }: { account: AccountPublic; user: UserPubli
       </div>
     )
   }
+
+  // The list has the current role of the person. The account of the parent can be old,
+  // for example after a different owner changed the role.
+  const ownRole = members.find((member) => member.user_id === user.id)?.role ?? account.role
+  // The backend lets only an owner add a member. So the other roles see no form.
+  const isOwner = ownRole === 'owner'
+
   return (
-    <section aria-labelledby="members-title" className="flex flex-col">
-      <h3 id="members-title" className="text-sm font-medium">
-        Members
-      </h3>
-      <ul aria-labelledby="members-title" className="divide-y">
-        {members.map((member) => (
-          <MemberItem key={member.user_id} member={member} isSelf={member.user_id === user.id} />
-        ))}
-      </ul>
-    </section>
+    <>
+      {isOwner && <AddMemberForm account={account} />}
+      <section aria-labelledby="members-title" className="flex flex-col">
+        <h3 id="members-title" className="text-sm font-medium">
+          Members
+        </h3>
+        <ul aria-labelledby="members-title" className="divide-y">
+          {members.map((member) => (
+            <MemberItem key={member.user_id} member={member} isSelf={member.user_id === user.id} />
+          ))}
+        </ul>
+      </section>
+    </>
   )
 }
 
@@ -103,9 +202,11 @@ export function ShareAccountDialog({
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>Share {account.name}</DialogTitle>
-          <DialogDescription>These people can use the account.</DialogDescription>
+          <DialogDescription>
+            The members can use the account. Only an owner can add a member.
+          </DialogDescription>
         </DialogHeader>
-        <MemberList account={account} user={user} />
+        <Members account={account} user={user} />
       </DialogContent>
     </Dialog>
   )

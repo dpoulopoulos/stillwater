@@ -15,6 +15,16 @@ export const ACCOUNT_ROLE_NAMES: Record<AccountRole, string> = {
   reader: 'Reader',
 }
 
+/** What a member with each role can do, as a short text. */
+export const ACCOUNT_ROLE_TEXTS: Record<AccountRole, string> = {
+  owner: 'Has every right.',
+  writer: 'Can read and write.',
+  reader: 'Can only read.',
+}
+
+/** The roles in the order of a form. The role with the most rights is first. */
+export const ACCOUNT_ROLES: AccountRole[] = ['owner', 'writer', 'reader']
+
 /** The types in the order of a form. The most usual one is first. */
 export const ACCOUNT_TYPES: AccountType[] = ['current', 'savings', 'cash', 'credit_card']
 
