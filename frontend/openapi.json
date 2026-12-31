@@ -37,7 +37,7 @@
           "users"
         ],
         "summary": "Me",
-        "description": "Return the signed-in user, as the database has it.\n\nThe answer is 401 when nobody is signed in, and 403 when the sign-in gave no verified email address.",
+        "description": "Return the signed-in user, as the database has it.\n\nThe answer is 401 when nobody is signed in, and 403 when the sign-in gave no verified email address.\nThe answer is 409 when a different user has the email address of the sign-in.",
         "operationId": "users-me",
         "responses": {
           "200": {
@@ -55,6 +55,9 @@
           },
           "403": {
             "description": "The sign-in gave no verified email address."
+          },
+          "409": {
+            "description": "A different user has the email address of the sign-in."
           }
         }
       }
@@ -87,6 +90,9 @@
           },
           "403": {
             "description": "The sign-in gave no verified email address."
+          },
+          "409": {
+            "description": "A different user has the email address of the sign-in."
           }
         }
       },
@@ -123,6 +129,9 @@
           },
           "403": {
             "description": "The sign-in gave no verified email address."
+          },
+          "409": {
+            "description": "A different user has the email address of the sign-in."
           },
           "422": {
             "description": "Validation Error",
@@ -173,6 +182,9 @@
           },
           "403": {
             "description": "The sign-in gave no verified email address."
+          },
+          "409": {
+            "description": "A different user has the email address of the sign-in."
           },
           "404": {
             "description": "The person has no account with this ID."
@@ -235,6 +247,9 @@
           "403": {
             "description": "The sign-in gave no verified email address, or the person is not an owner of the account."
           },
+          "409": {
+            "description": "A different user has the email address of the sign-in."
+          },
           "404": {
             "description": "The person has no account with this ID."
           },
@@ -278,6 +293,9 @@
           },
           "403": {
             "description": "The sign-in gave no verified email address, or the person is not an owner of the account."
+          },
+          "409": {
+            "description": "A different user has the email address of the sign-in."
           },
           "404": {
             "description": "The person has no account with this ID."

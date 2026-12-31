@@ -168,6 +168,10 @@ export type UsersMeErrors = {
      * The sign-in gave no verified email address.
      */
     403: unknown;
+    /**
+     * A different user has the email address of the sign-in.
+     */
+    409: unknown;
 };
 
 export type UsersMeResponses = {
@@ -195,6 +199,10 @@ export type AccountsListAllErrors = {
      * The sign-in gave no verified email address.
      */
     403: unknown;
+    /**
+     * A different user has the email address of the sign-in.
+     */
+    409: unknown;
 };
 
 export type AccountsListAllResponses = {
@@ -224,6 +232,10 @@ export type AccountsCreateErrors = {
      * The sign-in gave no verified email address.
      */
     403: unknown;
+    /**
+     * A different user has the email address of the sign-in.
+     */
+    409: unknown;
     /**
      * Validation Error
      */
@@ -267,6 +279,10 @@ export type AccountsDeleteErrors = {
      */
     404: unknown;
     /**
+     * A different user has the email address of the sign-in.
+     */
+    409: unknown;
+    /**
      * Validation Error
      */
     422: HttpValidationError;
@@ -309,6 +325,10 @@ export type AccountsGetErrors = {
      */
     404: unknown;
     /**
+     * A different user has the email address of the sign-in.
+     */
+    409: unknown;
+    /**
      * Validation Error
      */
     422: HttpValidationError;
@@ -350,6 +370,10 @@ export type AccountsUpdateErrors = {
      * The person has no account with this ID.
      */
     404: unknown;
+    /**
+     * A different user has the email address of the sign-in.
+     */
+    409: unknown;
     /**
      * Validation Error
      */

@@ -67,6 +67,7 @@ export const usersMeQueryKey = (options?: Options<UsersMeData>) => createQueryKe
  * Return the signed-in user, as the database has it.
  *
  * The answer is 401 when nobody is signed in, and 403 when the sign-in gave no verified email address.
+ * The answer is 409 when a different user has the email address of the sign-in.
  */
 export const usersMeOptions = (options?: Options<UsersMeData>) => queryOptions<UsersMeResponse, DefaultError, UsersMeResponse, ReturnType<typeof usersMeQueryKey>>({
     queryFn: async ({ queryKey, signal }) => {
