@@ -163,10 +163,13 @@ def google() -> FakeGoogle:
 
 
 @pytest.fixture
-def browser(google: FakeGoogle, monkeypatch: pytest.MonkeyPatch) -> TestClient:
+def browser(google: FakeGoogle, session: Session, monkeypatch: pytest.MonkeyPatch) -> TestClient:
     """Give a test a browser for an app that talks to the fake Google.
 
     The app has one more route, which tells who is signed in.
+
+    Each route of the app gets the session of the test. A route can commit, and the `session` fixture
+    still removes the rows after the test.
     """
     # The default: the session cookie is for HTTPS only. The `google` fixture read the settings
     # before this line, so read them again.
@@ -179,8 +182,9 @@ def browser(google: FakeGoogle, monkeypatch: pytest.MonkeyPatch) -> TestClient:
     def who(user: Annotated[User, Depends(current_user)]) -> User:
         return user
 
+    test_app.dependency_overrides[database.get_session] = lambda: session
     # The address is HTTPS, or the browser does not send the cookie back. Without `with`, the app
-    # does not start, so the test needs no database.
+    # does not start, so it makes no engine of its own.
     return TestClient(test_app, base_url="https://testserver", follow_redirects=False)
 
 
