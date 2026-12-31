@@ -1,6 +1,6 @@
 import { afterEach, expect, expectTypeOf, test, vi } from 'vitest'
 
-import { meApiV1MeGet, type UserPublic } from '@/api'
+import { usersMe, type UserPublic } from '@/api'
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -19,7 +19,7 @@ test('the client asks the backend for the signed-in user', async () => {
   const user: UserPublic = { email: 'ada@example.com', name: 'Ada' }
   const backend = stubBackend(user)
 
-  const { data } = await meApiV1MeGet()
+  const { data } = await usersMe()
 
   const request = backend.mock.calls[0][0]
   expect(request.method).toBe('GET')
@@ -32,7 +32,7 @@ test('the client asks the backend for the signed-in user', async () => {
 test('the client gives no user when nobody is signed in', async () => {
   stubBackend({ detail: 'Not authenticated' }, 401)
 
-  const { data, response } = await meApiV1MeGet()
+  const { data, response } = await usersMe()
 
   expect(data).toBeUndefined()
   expect(response?.status).toBe(401)
