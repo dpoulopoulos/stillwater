@@ -15,6 +15,8 @@ EVERYDAY = {"name": "Everyday", "type": "current", "currency": "EUR"}
 NOT_FOUND = {"detail": "There is no account with this ID."}
 NO_RIGHT = {"detail": "Your role in this account does not permit this action."}
 GRACE_AS_READER = {"email": "grace@example.com", "role": "reader"}
+NO_MEMBER = {"detail": "The account has no member with this ID."}
+LAST_OWNER = {"detail": "An account must have one owner or more. Make a different member an owner first."}
 
 
 def problems_of(response: httpx2.Response) -> list[tuple[list[str], str]]:
@@ -217,6 +219,8 @@ def test_get_answers_422_for_an_id_that_is_not_a_uuid(
         ("DELETE", f"/api/v1/accounts/{uuid.uuid4()}", None),
         ("GET", f"/api/v1/accounts/{uuid.uuid4()}/members", None),
         ("POST", f"/api/v1/accounts/{uuid.uuid4()}/members", GRACE_AS_READER),
+        ("PATCH", f"/api/v1/accounts/{uuid.uuid4()}/members/{uuid.uuid4()}", {"role": "reader"}),
+        ("DELETE", f"/api/v1/accounts/{uuid.uuid4()}/members/{uuid.uuid4()}", None),
     ],
 )
 def test_each_route_answers_401_when_nobody_is_signed_in(
@@ -242,6 +246,9 @@ def test_the_routes_answer_401_after_the_sign_out(browser: TestClient, sign_in: 
     assert browser.delete(f"/api/v1/accounts/{account['id']}").status_code == 401
     assert browser.get(f"/api/v1/accounts/{account['id']}/members").status_code == 401
     assert browser.post(f"/api/v1/accounts/{account['id']}/members", json=GRACE_AS_READER).status_code == 401
+    member = f"/api/v1/accounts/{account['id']}/members/{uuid.uuid4()}"
+    assert browser.patch(member, json={"role": "reader"}).status_code == 401
+    assert browser.delete(member).status_code == 401
 
 
 def test_patch_changes_the_name_and_the_type(browser: TestClient, sign_in: Callable[[], httpx2.Response]) -> None:
@@ -745,3 +752,333 @@ def test_the_two_member_routes_answer_422_for_an_id_that_is_not_a_uuid(
 
     assert response.status_code == 422
     assert [problem["loc"] for problem in response.json()["detail"]] == [["path", "account_id"]]
+
+
+def roles_of(browser: TestClient, account_id: str) -> dict[str, str]:
+    """Give the role of each member of the account, by email, as the signed-in person sees the list."""
+    members = browser.get(f"/api/v1/accounts/{account_id}/members").json()
+    return {member["email"]: member["role"] for member in members}
+
+
+@pytest.mark.parametrize(
+    ("before", "after"),
+    [
+        (AccountRole.READER, AccountRole.WRITER),
+        (AccountRole.WRITER, AccountRole.OWNER),
+        (AccountRole.OWNER, AccountRole.READER),
+    ],
+)
+def test_patch_of_a_member_changes_the_role(
+    browser: TestClient,
+    sign_in: Callable[[], httpx2.Response],
+    join_as_grace: Callable[[str, AccountRole], None],
+    sign_in_as_ada: Callable[[], None],
+    sign_in_as_grace: Callable[[], None],
+    before: AccountRole,
+    after: AccountRole,
+) -> None:
+    sign_in()
+    account = browser.post("/api/v1/accounts", json=EVERYDAY).json()
+    join_as_grace(account["id"], before)
+    grace = browser.get("/api/v1/me").json()
+
+    sign_in_as_ada()
+    response = browser.patch(f"/api/v1/accounts/{account['id']}/members/{grace['id']}", json={"role": after})
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "user_id": grace["id"],
+        "email": "grace@example.com",
+        "name": "Grace Hopper",
+        "role": after,
+    }
+    assert roles_of(browser, account["id"]) == {"ada@example.com": "owner", "grace@example.com": after}
+    # The new role counts at once.
+    sign_in_as_grace()
+    assert browser.get(f"/api/v1/accounts/{account['id']}").json()["role"] == after
+
+
+@pytest.mark.parametrize("role", [AccountRole.WRITER, AccountRole.READER])
+def test_patch_of_a_member_by_a_member_who_is_not_an_owner_answers_403(
+    browser: TestClient,
+    sign_in: Callable[[], httpx2.Response],
+    join_as_grace: Callable[[str, AccountRole], None],
+    role: AccountRole,
+) -> None:
+    sign_in()
+    ada = browser.get("/api/v1/me").json()
+    account = browser.post("/api/v1/accounts", json=EVERYDAY).json()
+
+    join_as_grace(account["id"], role)
+    grace = browser.get("/api/v1/me").json()
+    # The role of the person who asks, of the owner, and of a person who is not a member.
+    responses = [
+        browser.patch(f"/api/v1/accounts/{account['id']}/members/{user_id}", json={"role": "owner"})
+        for user_id in [grace["id"], ada["id"], uuid.uuid4()]
+    ]
+
+    assert [(response.status_code, response.json()) for response in responses] == [(403, NO_RIGHT)] * 3
+    assert roles_of(browser, account["id"]) == {"ada@example.com": "owner", "grace@example.com": role}
+
+
+@pytest.mark.parametrize("role", ["writer", "reader"])
+def test_patch_of_the_last_owner_to_a_lower_role_answers_409(
+    browser: TestClient,
+    sign_in: Callable[[], httpx2.Response],
+    join_as_grace: Callable[[str, AccountRole], None],
+    sign_in_as_ada: Callable[[], None],
+    role: str,
+) -> None:
+    sign_in()
+    ada = browser.get("/api/v1/me").json()
+    account = browser.post("/api/v1/accounts", json=EVERYDAY).json()
+    # A member who is not an owner does not count.
+    join_as_grace(account["id"], AccountRole.WRITER)
+    sign_in_as_ada()
+
+    response = browser.patch(f"/api/v1/accounts/{account['id']}/members/{ada['id']}", json={"role": role})
+
+    assert response.status_code == 409
+    assert response.json() == LAST_OWNER
+    assert roles_of(browser, account["id"]) == {"ada@example.com": "owner", "grace@example.com": "writer"}
+
+
+def test_an_owner_can_lower_a_different_owner_and_then_is_the_last_owner(
+    browser: TestClient,
+    sign_in: Callable[[], httpx2.Response],
+    join_as_grace: Callable[[str, AccountRole], None],
+    sign_in_as_ada: Callable[[], None],
+) -> None:
+    sign_in()
+    ada = browser.get("/api/v1/me").json()
+    account = browser.post("/api/v1/accounts", json=EVERYDAY).json()
+    join_as_grace(account["id"], AccountRole.OWNER)
+    grace = browser.get("/api/v1/me").json()
+    sign_in_as_ada()
+
+    of_grace = browser.patch(f"/api/v1/accounts/{account['id']}/members/{grace['id']}", json={"role": "reader"})
+    of_ada = browser.patch(f"/api/v1/accounts/{account['id']}/members/{ada['id']}", json={"role": "reader"})
+
+    assert of_grace.status_code == 200
+    assert (of_ada.status_code, of_ada.json()) == (409, LAST_OWNER)
+    assert roles_of(browser, account["id"]) == {"ada@example.com": "owner", "grace@example.com": "reader"}
+
+
+def test_the_two_routes_of_one_member_answer_404_for_a_user_who_is_not_a_member(
+    browser: TestClient, sign_in: Callable[[], httpx2.Response], sign_up_grace: Callable[[], dict[str, str]]
+) -> None:
+    sign_in()
+    account = browser.post("/api/v1/accounts", json=EVERYDAY).json()
+    grace = sign_up_grace()
+
+    # A user who is not a member of the account, and an ID that no user has.
+    for user_id in [grace["id"], str(uuid.uuid4())]:
+        of_patch = browser.patch(f"/api/v1/accounts/{account['id']}/members/{user_id}", json={"role": "reader"})
+        of_delete = browser.delete(f"/api/v1/accounts/{account['id']}/members/{user_id}")
+
+        assert (of_patch.status_code, of_patch.json()) == (404, NO_MEMBER)
+        assert (of_delete.status_code, of_delete.json()) == (404, NO_MEMBER)
+    assert roles_of(browser, account["id"]) == {"ada@example.com": "owner"}
+
+
+def test_the_two_routes_of_one_member_answer_404_for_a_person_who_is_not_a_member(
+    browser: TestClient,
+    sign_in: Callable[[], httpx2.Response],
+    sign_in_as_grace: Callable[[], None],
+    sign_in_as_ada: Callable[[], None],
+) -> None:
+    sign_in()
+    ada = browser.get("/api/v1/me").json()
+    account = browser.post("/api/v1/accounts", json=EVERYDAY).json()
+
+    sign_in_as_grace()
+    grace = browser.get("/api/v1/me").json()
+    # A stranger cannot remove the owner, and cannot learn who is a member.
+    for user_id in [ada["id"], grace["id"]]:
+        of_patch = browser.patch(f"/api/v1/accounts/{account['id']}/members/{user_id}", json={"role": "reader"})
+        of_delete = browser.delete(f"/api/v1/accounts/{account['id']}/members/{user_id}")
+
+        assert (of_patch.status_code, of_patch.json()) == (404, NOT_FOUND)
+        assert (of_delete.status_code, of_delete.json()) == (404, NOT_FOUND)
+    sign_in_as_ada()
+    assert roles_of(browser, account["id"]) == {"ada@example.com": "owner"}
+
+
+def test_the_two_routes_of_one_member_answer_404_for_an_account_that_does_not_exist(
+    browser: TestClient, sign_in: Callable[[], httpx2.Response]
+) -> None:
+    sign_in()
+    ada = browser.get("/api/v1/me").json()
+
+    of_patch = browser.patch(f"/api/v1/accounts/{uuid.uuid4()}/members/{ada['id']}", json={"role": "reader"})
+    of_delete = browser.delete(f"/api/v1/accounts/{uuid.uuid4()}/members/{ada['id']}")
+
+    assert (of_patch.status_code, of_patch.json()) == (404, NOT_FOUND)
+    assert (of_delete.status_code, of_delete.json()) == (404, NOT_FOUND)
+
+
+@pytest.mark.parametrize(
+    ("body", "problems"),
+    [
+        ({"role": "admin"}, [(["body", "role"], "Input should be 'owner', 'writer' or 'reader'")]),
+        ({"role": None}, [(["body", "role"], "Input should be 'owner', 'writer' or 'reader'")]),
+        ({}, [(["body", "role"], "Field required")]),
+        (
+            {"role": "reader", "email": "eve@example.com"},
+            [(["body", "email"], "Extra inputs are not permitted")],
+        ),
+    ],
+)
+def test_patch_of_a_member_answers_422_with_a_clear_message_for_a_wrong_body(
+    browser: TestClient,
+    sign_in: Callable[[], httpx2.Response],
+    join_as_grace: Callable[[str, AccountRole], None],
+    sign_in_as_ada: Callable[[], None],
+    body: dict[str, str | None],
+    problems: list[tuple[list[str], str]],
+) -> None:
+    sign_in()
+    account = browser.post("/api/v1/accounts", json=EVERYDAY).json()
+    join_as_grace(account["id"], AccountRole.WRITER)
+    grace = browser.get("/api/v1/me").json()
+    sign_in_as_ada()
+
+    response = browser.patch(f"/api/v1/accounts/{account['id']}/members/{grace['id']}", json=body)
+
+    assert response.status_code == 422
+    assert problems_of(response) == problems
+    assert roles_of(browser, account["id"])["grace@example.com"] == "writer"
+
+
+@pytest.mark.parametrize("method", ["PATCH", "DELETE"])
+@pytest.mark.parametrize(
+    ("path", "field"),
+    [
+        (f"/api/v1/accounts/1234/members/{uuid.uuid4()}", "account_id"),
+        (f"/api/v1/accounts/{uuid.uuid4()}/members/1234", "user_id"),
+    ],
+)
+def test_the_two_routes_of_one_member_answer_422_for_an_id_that_is_not_a_uuid(
+    browser: TestClient, sign_in: Callable[[], httpx2.Response], method: str, path: str, field: str
+) -> None:
+    sign_in()
+
+    response = browser.request(method, path, json={"role": "reader"} if method == "PATCH" else None)
+
+    assert response.status_code == 422
+    assert [problem["loc"] for problem in response.json()["detail"]] == [["path", field]]
+
+
+@pytest.mark.parametrize("role", AccountRole)
+def test_after_the_delete_of_a_member_the_list_of_that_person_does_not_show_the_account(
+    browser: TestClient,
+    sign_in: Callable[[], httpx2.Response],
+    join_as_grace: Callable[[str, AccountRole], None],
+    sign_in_as_ada: Callable[[], None],
+    sign_in_as_grace: Callable[[], None],
+    role: AccountRole,
+) -> None:
+    sign_in()
+    account = browser.post("/api/v1/accounts", json=EVERYDAY).json()
+    join_as_grace(account["id"], role)
+    grace = browser.get("/api/v1/me").json()
+    assert browser.get("/api/v1/accounts").json() == [account | {"role": role}]
+
+    sign_in_as_ada()
+    response = browser.delete(f"/api/v1/accounts/{account['id']}/members/{grace['id']}")
+
+    assert response.status_code == 204
+    assert response.content == b""
+    assert roles_of(browser, account["id"]) == {"ada@example.com": "owner"}
+    sign_in_as_grace()
+    assert browser.get("/api/v1/accounts").json() == []
+    assert browser.get(f"/api/v1/accounts/{account['id']}").status_code == 404
+
+
+@pytest.mark.parametrize("role", [AccountRole.READER, AccountRole.WRITER])
+def test_a_member_who_is_not_an_owner_can_leave_an_account(
+    browser: TestClient,
+    sign_in: Callable[[], httpx2.Response],
+    join_as_grace: Callable[[str, AccountRole], None],
+    sign_in_as_ada: Callable[[], None],
+    role: AccountRole,
+) -> None:
+    sign_in()
+    account = browser.post("/api/v1/accounts", json=EVERYDAY).json()
+    join_as_grace(account["id"], role)
+    grace = browser.get("/api/v1/me").json()
+
+    response = browser.delete(f"/api/v1/accounts/{account['id']}/members/{grace['id']}")
+
+    assert response.status_code == 204
+    assert browser.get("/api/v1/accounts").json() == []
+    # The account stays for the owner.
+    sign_in_as_ada()
+    assert browser.get("/api/v1/accounts").json() == [account]
+    assert roles_of(browser, account["id"]) == {"ada@example.com": "owner"}
+
+
+@pytest.mark.parametrize("role", [AccountRole.WRITER, AccountRole.READER])
+def test_delete_of_a_different_member_by_a_member_who_is_not_an_owner_answers_403(
+    browser: TestClient,
+    sign_in: Callable[[], httpx2.Response],
+    join_as_grace: Callable[[str, AccountRole], None],
+    role: AccountRole,
+) -> None:
+    sign_in()
+    ada = browser.get("/api/v1/me").json()
+    account = browser.post("/api/v1/accounts", json=EVERYDAY).json()
+
+    join_as_grace(account["id"], role)
+    # The owner, and a person who is not a member. The answer is the same for the two.
+    responses = [
+        browser.delete(f"/api/v1/accounts/{account['id']}/members/{user_id}") for user_id in [ada["id"], uuid.uuid4()]
+    ]
+
+    assert [(response.status_code, response.json()) for response in responses] == [(403, NO_RIGHT)] * 2
+    assert roles_of(browser, account["id"]) == {"ada@example.com": "owner", "grace@example.com": role}
+
+
+def test_the_last_owner_cannot_leave_an_account(
+    browser: TestClient,
+    sign_in: Callable[[], httpx2.Response],
+    join_as_grace: Callable[[str, AccountRole], None],
+    sign_in_as_ada: Callable[[], None],
+) -> None:
+    sign_in()
+    ada = browser.get("/api/v1/me").json()
+    account = browser.post("/api/v1/accounts", json=EVERYDAY).json()
+    # A member who is not an owner does not count.
+    join_as_grace(account["id"], AccountRole.WRITER)
+    sign_in_as_ada()
+
+    response = browser.delete(f"/api/v1/accounts/{account['id']}/members/{ada['id']}")
+
+    assert response.status_code == 409
+    assert response.json() == LAST_OWNER
+    assert roles_of(browser, account["id"]) == {"ada@example.com": "owner", "grace@example.com": "writer"}
+
+
+def test_an_owner_can_leave_an_account_that_has_a_second_owner(
+    browser: TestClient,
+    sign_in: Callable[[], httpx2.Response],
+    join_as_grace: Callable[[str, AccountRole], None],
+    sign_in_as_ada: Callable[[], None],
+    sign_in_as_grace: Callable[[], None],
+) -> None:
+    sign_in()
+    ada = browser.get("/api/v1/me").json()
+    account = browser.post("/api/v1/accounts", json=EVERYDAY).json()
+    join_as_grace(account["id"], AccountRole.OWNER)
+    grace = browser.get("/api/v1/me").json()
+    sign_in_as_ada()
+
+    response = browser.delete(f"/api/v1/accounts/{account['id']}/members/{ada['id']}")
+
+    assert response.status_code == 204
+    assert browser.get("/api/v1/accounts").json() == []
+    # The second owner is now the last one, and cannot leave.
+    sign_in_as_grace()
+    assert roles_of(browser, account["id"]) == {"grace@example.com": "owner"}
+    last = browser.delete(f"/api/v1/accounts/{account['id']}/members/{grace['id']}")
+    assert (last.status_code, last.json()) == (409, LAST_OWNER)

@@ -8,6 +8,7 @@ from app.models.account import (
     AccountCreate,
     AccountMemberCreate,
     AccountMemberPublic,
+    AccountMemberUpdate,
     AccountPublic,
     AccountUpdate,
 )
@@ -133,3 +134,71 @@ def add_member(
     is 409 when the person with the email is already a member of the account.
     """
     return account_service.add_member(user, account_id, member_create)
+
+
+# The answers that the two routes of one member share.
+ONE_MEMBER_RESPONSES: dict[int | str, dict[str, Any]] = {
+    status.HTTP_404_NOT_FOUND: {
+        "description": "The person has no account with this ID, or the account has no member with this user ID."
+    },
+    status.HTTP_409_CONFLICT: {
+        "description": (
+            "A different user has the email address of the sign-in, "
+            "or the action takes the last owner from the account."
+        )
+    },
+}
+
+
+@router.patch("/{account_id}/members/{user_id}", responses=OWNER_ONLY_RESPONSES | ONE_MEMBER_RESPONSES)
+def update_member(
+    user: CurrentUser,
+    account_service: AccountServiceDep,
+    account_id: uuid.UUID,
+    user_id: uuid.UUID,
+    member_update: AccountMemberUpdate,
+) -> AccountMemberPublic:
+    """Change the role of a member of an account. Only an owner can do this.
+
+    An owner can change each member, also a different owner, and also themselves. The body has only
+    `role`, and the answer is 422 for a different field.
+
+    An account always has one owner or more. The answer is 409 when the change gives the last owner a
+    lower role.
+
+    The answer is 404 when the account does not exist, and also when the person who asks is not a member
+    of it. The answer is 403 when the person who asks is a member, but not an owner. The answer is 404,
+    with a different message, when the account has no member with this user ID.
+    """
+    return account_service.update_member(user, account_id, user_id, member_update)
+
+
+@router.delete(
+    "/{account_id}/members/{user_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses=ONE_MEMBER_RESPONSES
+    | {
+        status.HTTP_403_FORBIDDEN: {
+            "description": (
+                "The sign-in gave no verified email address, "
+                "or the person is not an owner and removes a different member."
+            )
+        },
+    },
+)
+def remove_member(
+    user: CurrentUser, account_service: AccountServiceDep, account_id: uuid.UUID, user_id: uuid.UUID
+) -> None:
+    """Take the access to an account from a member.
+
+    An owner can remove each member, also a different owner. Each member can remove themselves, with
+    their own user ID: this is how a person leaves an account.
+
+    An account always has one owner or more. The answer is 409 when the removal takes the last owner
+    from the account.
+
+    The answer is 404 when the account does not exist, and also when the person who asks is not a member
+    of it. The answer is 403 when the person who asks is not an owner, and removes a different member.
+    The answer is 404, with a different message, when the account has no member with this user ID.
+    """
+    account_service.remove_member(user, account_id, user_id)

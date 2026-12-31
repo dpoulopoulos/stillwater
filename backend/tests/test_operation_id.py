@@ -26,6 +26,8 @@ def test_no_operation_id_has_the_path_or_the_method() -> None:
         "accounts-delete",
         "accounts-list_members",
         "accounts-add_member",
+        "accounts-update_member",
+        "accounts-remove_member",
     }
 
 
