@@ -1,9 +1,14 @@
 import uuid
+from datetime import datetime
 from enum import StrEnum
+from typing import Annotated
 
+from pydantic import AfterValidator, BaseModel, StringConstraints
+from pydantic_core import PydanticCustomError
 from sqlalchemy import CheckConstraint, UniqueConstraint
 from sqlmodel import AutoString, Field, SQLModel
 
+from app.currencies import CURRENCY_DECIMALS
 from app.models.checks import one_of
 from app.models.mixins import CreatedAtMixin, PrimaryKeyMixin
 
@@ -64,3 +69,38 @@ class AccountMember(SQLModel, PrimaryKeyMixin, CreatedAtMixin, table=True):
     user_id: uuid.UUID = Field(foreign_key="user.id", index=True)
     # Text with a check rule, for the same reason as the type of an account.
     role: AccountRole = Field(sa_type=AutoString)
+
+
+def _known_currency(code: str) -> str:
+    """Give the code back when it is in the table of the currencies. Refuse each other text."""
+    if code not in CURRENCY_DECIMALS:
+        # The client gets this message, as it is.
+        raise PydanticCustomError(
+            "currency_unknown", "The currency must be an ISO 4217 code in capital letters, for example EUR."
+        )
+    return code
+
+
+# The spaces at the two ends go first. Then the name must have 1 to 100 characters.
+AccountName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
+CurrencyCode = Annotated[str, AfterValidator(_known_currency)]
+
+
+class AccountCreate(BaseModel):
+    """What a client sends to make an account. Values that break a rule do not make this object."""
+
+    name: AccountName
+    type: AccountType
+    currency: CurrencyCode
+
+
+class AccountPublic(BaseModel):
+    """What a client learns about an account. It has no balance for now."""
+
+    id: uuid.UUID
+    name: str
+    type: AccountType
+    currency: str
+    created_at: datetime
+    # The role of the person who asks. Another member of the same account can see another role.
+    role: AccountRole

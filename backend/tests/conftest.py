@@ -38,7 +38,10 @@ from app.exceptions import ConflictError, NotFoundError, ValidationError
 from app.main import app, create_app
 from app.models.account import Account, AccountMember, AccountRole, AccountType
 from app.models.user import User as StoredUser
+from app.repositories.account import AccountRepository
+from app.repositories.account_member import AccountMemberRepository
 from app.repositories.user import UserRepository
+from app.services.account import AccountService
 from app.services.user import UserService
 from app.settings import get_database_settings, get_settings
 from tests.fake_google import FakeGoogle
@@ -192,6 +195,18 @@ def account(session: Session) -> Account:
     session.add(everyday)
     session.flush()
     return everyday
+
+
+@pytest.fixture
+def account_service(session: Session) -> AccountService:
+    """Give a test an account service. The `session` fixture removes its rows after the test."""
+    return AccountService(session, AccountRepository(session), AccountMemberRepository(session))
+
+
+@pytest.fixture
+def removed_user(google_issuer: str) -> StoredUser:
+    """Give a test a user who is not in the database, as after a delete of the row."""
+    return StoredUser(issuer=google_issuer, subject="9999", email="nobody@example.com")
 
 
 @pytest.fixture
