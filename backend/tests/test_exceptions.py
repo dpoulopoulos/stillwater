@@ -6,6 +6,8 @@ from app.exceptions import (
     ConflictError,
     EmailInUseError,
     ForbiddenError,
+    MemberEmailNotFoundError,
+    MemberExistsError,
     NotFoundError,
     ServiceError,
     ValidationError,
@@ -35,3 +37,11 @@ def test_an_account_action_that_the_role_does_not_permit_is_an_action_with_no_ri
 
 def test_an_email_that_a_different_user_has_is_a_thing_that_is_already_there() -> None:
     assert issubclass(EmailInUseError, ConflictError)
+
+
+def test_an_email_of_a_new_member_that_no_user_has_is_a_thing_that_is_not_there() -> None:
+    assert issubclass(MemberEmailNotFoundError, NotFoundError)
+
+
+def test_a_member_who_is_already_in_the_account_is_a_thing_that_is_already_there() -> None:
+    assert issubclass(MemberExistsError, ConflictError)

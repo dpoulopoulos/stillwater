@@ -1,4 +1,9 @@
-from app.exceptions.account_exceptions import AccountActionForbiddenError, AccountNotFoundError
+from app.exceptions.account_exceptions import (
+    AccountActionForbiddenError,
+    AccountNotFoundError,
+    MemberEmailNotFoundError,
+    MemberExistsError,
+)
 from app.exceptions.base_exceptions import (
     ConflictError,
     ForbiddenError,
@@ -15,6 +20,8 @@ __all__ = [
     "EmailInUseError",
     "EmailNotVerifiedError",
     "ForbiddenError",
+    "MemberEmailNotFoundError",
+    "MemberExistsError",
     "NotFoundError",
     "ServiceError",
     "ValidationError",

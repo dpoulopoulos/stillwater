@@ -15,6 +15,8 @@ from app.exceptions import (
     EmailInUseError,
     EmailNotVerifiedError,
     ForbiddenError,
+    MemberEmailNotFoundError,
+    MemberExistsError,
     NotFoundError,
     ServiceError,
     ValidationError,
@@ -108,7 +110,12 @@ def test_an_email_that_a_different_user_has_gives_409_and_a_clear_message(error_
 
 
 def test_account_errors_map_to_their_statuses() -> None:
-    assert account_exception_mappings() == {AccountNotFoundError: 404, AccountActionForbiddenError: 403}
+    assert account_exception_mappings() == {
+        AccountNotFoundError: 404,
+        AccountActionForbiddenError: 403,
+        MemberEmailNotFoundError: 404,
+        MemberExistsError: 409,
+    }
 
 
 def test_an_account_that_is_not_found_gives_404_and_a_clear_message(error_app: FastAPI) -> None:
@@ -131,3 +138,25 @@ def test_an_account_action_that_the_role_does_not_permit_gives_403_and_a_clear_m
 
     assert response.status_code == 403
     assert response.json() == {"detail": "Your role in this account does not permit this action."}
+
+
+def test_an_email_of_a_new_member_that_no_user_has_gives_404_and_a_clear_message(error_app: FastAPI) -> None:
+    @error_app.get("/member-email-not-found", tags=["test"])
+    def member_email_not_found() -> None:
+        raise MemberEmailNotFoundError()
+
+    response = TestClient(error_app).get("/member-email-not-found")
+
+    assert response.status_code == 404
+    assert response.json() == {"detail": "Nobody with this email has signed in to Stillwater."}
+
+
+def test_a_member_who_is_already_in_the_account_gives_409_and_a_clear_message(error_app: FastAPI) -> None:
+    @error_app.get("/member-exists", tags=["test"])
+    def member_exists() -> None:
+        raise MemberExistsError()
+
+    response = TestClient(error_app).get("/member-exists")
+
+    assert response.status_code == 409
+    assert response.json() == {"detail": "This person is already a member of the account."}
