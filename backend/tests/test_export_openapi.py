@@ -48,7 +48,15 @@ def test_the_script_writes_the_same_file_each_time(tmp_path: Path) -> None:
 
 def test_the_script_needs_no_settings(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     schema_file = tmp_path / "openapi.json"
-    for name in ("DATABASE_URL", "SESSION_SECRET", "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "GOOGLE_REDIRECT_URI"):
+    for name in (
+        "DATABASE_URL",
+        "SESSION_SECRET",
+        "GOOGLE_CLIENT_ID",
+        "GOOGLE_CLIENT_SECRET",
+        "GOOGLE_REDIRECT_URI",
+        "SMTP_HOST",
+        "EMAIL_FROM",
+    ):
         monkeypatch.delenv(name, raising=False)
 
     assert main([str(schema_file)]) == 0
@@ -65,6 +73,8 @@ def test_the_script_needs_no_settings(tmp_path: Path, monkeypatch: pytest.Monkey
         ("GOOGLE_CLIENT_ID", ""),
         ("GOOGLE_CLIENT_SECRET", ""),
         ("GOOGLE_REDIRECT_URI", ""),
+        ("EMAIL_FROM", ""),
+        ("EMAIL_FROM", "not-an-address"),
     ],
 )
 def test_the_script_does_not_use_a_value_from_the_shell(

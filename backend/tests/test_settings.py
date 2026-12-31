@@ -101,3 +101,53 @@ def test_settings_need_each_value_of_the_google_client(monkeypatch: pytest.Monke
 
     with pytest.raises(ValidationError, match=variable.lower()):
         Settings()
+
+
+def test_settings_read_the_mail_server(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("SMTP_HOST", "smtp.example.com")
+    monkeypatch.setenv("SMTP_PORT", "2525")
+    monkeypatch.setenv("SMTP_TLS", "false")
+    monkeypatch.setenv("SMTP_USER", "a-user")
+    monkeypatch.setenv("SMTP_PASSWORD", "a-password")
+    monkeypatch.setenv("EMAIL_FROM", "app@example.com")
+
+    settings = Settings()
+
+    assert settings.smtp_host == "smtp.example.com"
+    assert settings.smtp_port == 2525
+    assert settings.smtp_tls is False
+    assert settings.smtp_user == "a-user"
+    assert settings.smtp_password.get_secret_value() == "a-password"
+    assert settings.email_from == "app@example.com"
+    assert "a-password" not in repr(settings)
+
+
+@pytest.mark.parametrize("variable", ["SMTP_HOST", "EMAIL_FROM"])
+def test_settings_need_the_host_of_the_mail_server_and_the_sender_address(
+    monkeypatch: pytest.MonkeyPatch, variable: str
+) -> None:
+    monkeypatch.delenv(variable, raising=False)
+
+    with pytest.raises(ValidationError, match=variable.lower()):
+        Settings()
+
+
+def test_mail_server_uses_tls_and_no_login_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
+    for variable in ("SMTP_PORT", "SMTP_TLS", "SMTP_USER", "SMTP_PASSWORD"):
+        monkeypatch.delenv(variable, raising=False)
+
+    settings = Settings()
+
+    # 587 is the port where a mail server accepts an email from an app, with STARTTLS.
+    assert settings.smtp_port == 587
+    assert settings.smtp_tls is True
+    assert settings.smtp_user == ""
+    assert settings.smtp_password.get_secret_value() == ""
+
+
+@pytest.mark.parametrize("sender", ["", "not-an-address", "a@example.com, b@example.com"])
+def test_settings_need_a_valid_sender_address(monkeypatch: pytest.MonkeyPatch, sender: str) -> None:
+    monkeypatch.setenv("EMAIL_FROM", sender)
+
+    with pytest.raises(ValidationError, match="email_from"):
+        Settings()

@@ -19,6 +19,8 @@ _SAMPLE_SETTINGS = {
     "GOOGLE_CLIENT_ID": "sample-client-id.apps.googleusercontent.com",
     "GOOGLE_CLIENT_SECRET": "sample-client-secret",
     "GOOGLE_REDIRECT_URI": "http://localhost:8000/api/auth/google/callback",
+    "SMTP_HOST": "smtp.example.com",
+    "EMAIL_FROM": "stillwater@example.com",
 }
 
 
