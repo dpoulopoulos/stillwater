@@ -11,6 +11,7 @@ import {
   accountsRemoveMemberMutation,
   accountsUpdateMemberMutation,
 } from '@/api/@tanstack/react-query.gen'
+import { LeaveAccountDialog } from '@/components/leave-account-dialog'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -109,7 +110,8 @@ function AddMemberForm({ account }: { account: AccountPublic }) {
 /**
  * One member in the list. `isSelf` tells that the member is the person who looks. An owner
  * gets the controls: `onRoleChange` gives the member a new role, and `onRemove` takes the
- * access from the member. `role` is the role that the row shows.
+ * access from the member. `onLeave` opens the question for the person who leaves. `role` is
+ * the role that the row shows.
  */
 function MemberItem({
   member,
@@ -119,6 +121,7 @@ function MemberItem({
   disabled,
   onRoleChange,
   onRemove,
+  onLeave,
 }: {
   member: AccountMemberPublic
   role: AccountRole
@@ -127,6 +130,7 @@ function MemberItem({
   disabled: boolean
   onRoleChange: (role: AccountRole) => void
   onRemove: () => void
+  onLeave: () => void
 }) {
   // Google does not always send a name. Each member has an email.
   const label = member.name ?? member.email
@@ -163,32 +167,47 @@ function MemberItem({
           {ACCOUNT_ROLE_NAMES[role]}
         </span>
       )}
-      {canManage && !isSelf && (
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          aria-label={`Remove ${label}`}
-          title="Remove"
-          disabled={disabled}
-          onClick={onRemove}
-        >
-          <UserMinus aria-hidden="true" />
+      {isSelf ? (
+        // Each member can leave, with each role.
+        <Button variant="outline" size="sm" disabled={disabled} onClick={onLeave}>
+          Leave
         </Button>
+      ) : (
+        canManage && (
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label={`Remove ${label}`}
+            title="Remove"
+            disabled={disabled}
+            onClick={onRemove}
+          >
+            <UserMinus aria-hidden="true" />
+          </Button>
+        )
       )}
     </li>
   )
 }
 
-/** The list of the members. An owner also gets the form, and the controls of each member. */
+/**
+ * The list of the members. An owner also gets the form, and the controls of each member.
+ * Each member can leave, and `onLeft` tells that the person who looks did so.
+ */
 function MemberList({
   account,
   user,
   members,
+  onLeft,
 }: {
   account: AccountPublic
   user: UserPublic
   members: AccountMemberPublic[]
+  onLeft: () => void
 }) {
+  // The question that lets the person leave is open.
+  const [leaving, setLeaving] = useState(false)
+
   const queryClient = useQueryClient()
   const membersKey = accountsListMembersQueryKey({ path: { account_id: account.id } })
 
@@ -254,6 +273,7 @@ function MemberList({
                   update.reset()
                   remove.mutate({ path })
                 }}
+                onLeave={() => setLeaving(true)}
               />
             )
           })}
@@ -264,12 +284,30 @@ function MemberList({
           </p>
         )}
       </section>
+      <LeaveAccountDialog
+        account={account}
+        user={user}
+        open={leaving}
+        onOpenChange={setLeaving}
+        onLeft={onLeft}
+      />
     </>
   )
 }
 
-/** The members of an account, from the backend. Each member can read the list. */
-function Members({ account, user }: { account: AccountPublic; user: UserPublic }) {
+/**
+ * The members of an account, from the backend. Each member can read the list. `onLeft`
+ * tells that the person who looks is not a member now.
+ */
+function Members({
+  account,
+  user,
+  onLeft,
+}: {
+  account: AccountPublic
+  user: UserPublic
+  onLeft: () => void
+}) {
   const {
     data: members,
     error,
@@ -300,7 +338,7 @@ function Members({ account, user }: { account: AccountPublic; user: UserPublic }
       </div>
     )
   }
-  return <MemberList account={account} user={user} members={members} />
+  return <MemberList account={account} user={user} members={members} onLeft={onLeft} />
 }
 
 /**
@@ -329,7 +367,8 @@ export function ShareAccountDialog({
             The members can use the account. Only an owner can add, change or remove a member.
           </DialogDescription>
         </DialogHeader>
-        <Members account={account} user={user} />
+        {/* A person who left cannot read the members. So the dialog closes. */}
+        <Members account={account} user={user} onLeft={() => onOpenChange(false)} />
       </DialogContent>
     </Dialog>
   )
