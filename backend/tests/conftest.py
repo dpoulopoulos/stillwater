@@ -31,7 +31,7 @@ os.environ["SMTP_HOST"] = "smtp.example.com"
 os.environ["EMAIL_FROM"] = "stillwater@example.com"
 
 from app import database, mail
-from app.auth import google_config
+from app.auth import GOOGLE_ISSUER, google_config
 from app.exceptions import ConflictError, NotFoundError, ValidationError
 from app.main import app, create_app
 from app.settings import get_database_settings, get_settings
@@ -67,6 +67,12 @@ def fresh_caches() -> Iterator[None]:
     get_settings.cache_clear()
     get_database_settings.cache_clear()
     database.get_engine.cache_clear()
+
+
+@pytest.fixture
+def google_issuer() -> str:
+    """Give the issuer of a person who signed in with Google."""
+    return GOOGLE_ISSUER
 
 
 @pytest.fixture
