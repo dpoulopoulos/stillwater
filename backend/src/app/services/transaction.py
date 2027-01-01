@@ -19,6 +19,7 @@ from app.exceptions import (
     TransferSameAccountError,
 )
 from app.models.account import Account, AccountRole
+from app.models.category import Category
 from app.models.transaction import (
     Transaction,
     TransactionCategoryPublic,
@@ -130,7 +131,8 @@ class TransactionService:
             # The cause was not the category and not the counter account.
             raise
         # The person can write in the counter account, so the person can learn its name.
-        return self._to_public(transaction, _Accounts(own=account, counter=counter, sees_counter=True))
+        accounts = _Accounts(own=account, counter=counter, sees_counter=True)
+        return self._to_public(transaction, accounts, self._category_of(transaction))
 
     def get(self, user: User, account_id: uuid.UUID, transaction_id: uuid.UUID) -> TransactionPublic:
         """Give a transaction of an account. Each member of the account can read it.
@@ -143,7 +145,7 @@ class TransactionService:
             TransactionNotFoundError: If the account has no transaction with this ID.
         """
         transaction, accounts = self._get_for_action(user, account_id, transaction_id, AccountAction.READ)
-        return self._to_public(transaction, accounts)
+        return self._to_public(transaction, accounts, self._category_of(transaction))
 
     def update(
         self, user: User, account_id: uuid.UUID, transaction_id: uuid.UUID, transaction_update: TransactionUpdate
@@ -196,7 +198,7 @@ class TransactionService:
             self._refuse_a_removed_category(user_id, new_category_id)
             # The cause was not the category.
             raise
-        return self._to_public(transaction, accounts)
+        return self._to_public(transaction, accounts, self._category_of(transaction))
 
     def delete(self, user: User, account_id: uuid.UUID, transaction_id: uuid.UUID) -> None:
         """Remove a transaction from an account.
@@ -383,7 +385,10 @@ class TransactionService:
         if category_id is not None and self.category_repository.get_by_id_and_user(category_id, user_id) is None:
             raise TransactionCategoryNotOwnError() from None
 
-    def _to_public(self, transaction: Transaction, accounts: _Accounts) -> TransactionPublic:
+    @staticmethod
+    def _to_public(
+        transaction: Transaction, accounts: _Accounts, category: TransactionCategoryPublic | None
+    ) -> TransactionPublic:
         """Give the transaction as a client sees it, with the currency of its account and with its category.
 
         A transfer also has the name of its counter account, if the person is a member of that account.
@@ -398,7 +403,7 @@ class TransactionService:
             currency=accounts.own.currency,
             date=transaction.date,
             description=transaction.description,
-            category=self._category_to_public(transaction.category_id),
+            category=category,
             counter_account_id=transaction.counter_account_id,
             counter_account_name=counter.name if counter is not None and accounts.sees_counter else None,
             counter_amount=transaction.counter_amount,
@@ -406,17 +411,27 @@ class TransactionService:
             created_at=transaction.created_at,
         )
 
-    def _category_to_public(self, category_id: uuid.UUID | None) -> TransactionCategoryPublic | None:
-        """Give the category of a transaction as each member of its account sees it, or `None` for no category.
+    def _category_of(self, transaction: Transaction) -> TransactionCategoryPublic | None:
+        """Read the category of a transaction, and give it as each member of its account sees it.
+
+        The answer is `None` for a transaction with no category.
 
         The search has no owner. A member sees the category of a transaction, also when the category
         belongs to a different member.
         """
-        if category_id is None:
+        if transaction.category_id is None:
             return None
-        found = self.category_repository.get_with_parent_name(category_id)
+        found = self.category_repository.get_with_parent_name(transaction.category_id)
         if found is None:
             # A parallel request deleted the category after the read of the transaction.
             return None
         category, parent_name = found
+        return self._category_to_public(category, parent_name)
+
+    @staticmethod
+    def _category_to_public(category: Category, parent_name: str | None) -> TransactionCategoryPublic:
+        """Give the category of a transaction as each member of its account sees it.
+
+        The name of the parent is `None` for a top category.
+        """
         return TransactionCategoryPublic(id=category.id, name=category.name, parent_name=parent_name)
