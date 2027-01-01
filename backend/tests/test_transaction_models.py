@@ -8,6 +8,12 @@ from pydantic import ValidationError
 from app.models.transaction import MAX_AMOUNT, TransactionCreate, TransactionUpdate
 
 LUNCH: dict[str, Any] = {"kind": "expense", "amount": 1250, "date": "2027-01-15"}
+SAVING: dict[str, Any] = {
+    "kind": "transfer",
+    "amount": 5000,
+    "date": "2027-01-15",
+    "counter_account_id": "6f1c1a52-0b8e-4c55-9d0a-3a4f3f1f8a11",
+}
 
 
 def messages_of(error: ValidationError) -> list[tuple[tuple[int | str, ...], str]]:
@@ -16,7 +22,7 @@ def messages_of(error: ValidationError) -> list[tuple[tuple[int | str, ...], str
 
 
 @pytest.mark.parametrize("kind", ["expense", "income"])
-def test_a_new_transaction_has_a_kind_an_amount_and_a_date(kind: str) -> None:
+def test_a_new_expense_and_a_new_income_have_a_kind_an_amount_and_a_date(kind: str) -> None:
     transaction = TransactionCreate.model_validate_json(f'{{"kind": "{kind}", "amount": 1250, "date": "2027-01-15"}}')
 
     assert (transaction.kind, transaction.amount, transaction.date) == (kind, 1250, datetime.date(2027, 1, 15))
@@ -36,12 +42,98 @@ def test_a_new_transaction_can_have_a_description_and_a_category() -> None:
     assert (transaction.description, transaction.category_id) == ("Lunch", category_id)
 
 
-@pytest.mark.parametrize("kind", ["transfer", "", "Expense", "INCOME"])
-def test_a_kind_that_is_not_an_expense_or_an_income_is_refused(kind: str) -> None:
+@pytest.mark.parametrize("kind", ["refund", "", "Expense", "INCOME", "Transfer"])
+def test_a_kind_that_is_not_one_of_the_three_is_refused(kind: str) -> None:
     with pytest.raises(ValidationError) as refusal:
         TransactionCreate.model_validate(LUNCH | {"kind": kind})
 
-    assert messages_of(refusal.value) == [(("kind",), "Input should be 'expense' or 'income'")]
+    assert messages_of(refusal.value) == [(("kind",), "Input should be 'expense', 'income' or 'transfer'")]
+
+
+def test_a_new_transfer_has_a_counter_account() -> None:
+    counter_account_id = uuid.uuid4()
+
+    transfer = TransactionCreate.model_validate_json(
+        f'{{"kind": "transfer", "amount": 5000, "date": "2027-01-15", "counter_account_id": "{counter_account_id}"}}'
+    )
+
+    assert (transfer.kind, transfer.amount, transfer.counter_account_id) == ("transfer", 5000, counter_account_id)
+    assert (transfer.counter_amount, transfer.category_id, transfer.description) == (None, None, None)
+
+
+def test_a_new_transfer_can_have_a_counter_amount_and_a_description() -> None:
+    transfer = TransactionCreate.model_validate(SAVING | {"counter_amount": 5400, "description": " To savings "})
+
+    assert (transfer.amount, transfer.counter_amount, transfer.description) == (5000, 5400, "To savings")
+
+
+@pytest.mark.parametrize("values", [{}, {"counter_account_id": None}])
+def test_a_transfer_with_no_counter_account_is_refused(values: dict[str, None]) -> None:
+    with pytest.raises(ValidationError) as refusal:
+        TransactionCreate.model_validate({"kind": "transfer", "amount": 5000, "date": "2027-01-15"} | values)
+
+    assert messages_of(refusal.value) == [(("counter_account_id",), "A transfer needs a counter account.")]
+
+
+def test_a_transfer_with_a_category_is_refused() -> None:
+    with pytest.raises(ValidationError) as refusal:
+        TransactionCreate.model_validate(SAVING | {"category_id": str(uuid.uuid4())})
+
+    assert messages_of(refusal.value) == [(("category_id",), "A transfer has no category.")]
+
+
+@pytest.mark.parametrize("kind", ["expense", "income"])
+def test_a_counter_account_and_a_counter_amount_are_refused_for_an_expense_and_an_income(kind: str) -> None:
+    with pytest.raises(ValidationError) as refusal:
+        TransactionCreate.model_validate(
+            LUNCH | {"kind": kind, "counter_account_id": str(uuid.uuid4()), "counter_amount": 5400}
+        )
+
+    assert messages_of(refusal.value) == [
+        (("counter_account_id",), "Only a transfer has a counter account."),
+        (("counter_amount",), "Only a transfer has a counter amount."),
+    ]
+
+
+def test_null_is_accepted_for_a_value_that_the_kind_does_not_have() -> None:
+    # A form sends each field, also the ones that a transaction of this kind does not have.
+    expense = TransactionCreate.model_validate(LUNCH | {"counter_account_id": None, "counter_amount": None})
+    transfer = TransactionCreate.model_validate(SAVING | {"category_id": None, "counter_amount": None})
+
+    assert (expense.counter_account_id, expense.counter_amount) == (None, None)
+    assert (transfer.category_id, transfer.counter_amount) == (None, None)
+
+
+@pytest.mark.parametrize(
+    ("counter_amount", "message"),
+    [
+        (0, "Input should be greater than 0"),
+        (-5400, "Input should be greater than 0"),
+        (54.5, "Input should be a valid integer"),
+        ("5400", "Input should be a valid integer"),
+        (MAX_AMOUNT + 1, f"Input should be less than or equal to {MAX_AMOUNT}"),
+    ],
+)
+def test_a_counter_amount_has_the_rules_of_an_amount(counter_amount: int | float | str, message: str) -> None:
+    with pytest.raises(ValidationError) as refusal:
+        TransactionCreate.model_validate(SAVING | {"counter_amount": counter_amount})
+
+    assert messages_of(refusal.value) == [(("counter_amount",), message)]
+
+
+def test_a_counter_account_id_that_is_not_a_uuid_is_refused() -> None:
+    with pytest.raises(ValidationError) as refusal:
+        TransactionCreate.model_validate(SAVING | {"counter_account_id": "1234"})
+
+    assert [problem["loc"] for problem in refusal.value.errors()] == [("counter_account_id",)]
+
+
+def test_a_wrong_kind_is_the_only_problem_of_values_with_a_counter_account() -> None:
+    # The rules of the counter account depend on the kind. With no kind, they tell nothing.
+    with pytest.raises(ValidationError) as refusal:
+        TransactionCreate.model_validate(SAVING | {"kind": "refund", "category_id": str(uuid.uuid4())})
+
+    assert [problem["loc"] for problem in refusal.value.errors()] == [("kind",)]
 
 
 @pytest.mark.parametrize("amount", [0, -1, -1250])

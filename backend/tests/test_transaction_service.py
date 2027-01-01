@@ -16,8 +16,10 @@ from app.exceptions import (
     TransactionNotFoundError,
     TransferAccountForbiddenError,
     TransferCategoryError,
+    TransferCounterAccountNotFoundError,
     TransferCounterAmountNotAllowedError,
     TransferCounterAmountRequiredError,
+    TransferSameAccountError,
 )
 from app.models.account import Account, AccountMember, AccountRole
 from app.models.category import Category, CategoryKind
@@ -29,6 +31,7 @@ from app.models.transaction import (
     TransactionUpdate,
 )
 from app.models.user import User
+from app.services.account import AccountService
 from app.services.transaction import TransactionService
 
 DAY = datetime.date(2027, 1, 15)
@@ -47,6 +50,13 @@ def new_transaction(
         date=DAY,
         description=description,
         category_id=None if category is None else category.id,
+    )
+
+
+def new_transfer_to(counter: Account, amount: int = 5000, arrives_as: int | None = None) -> TransactionCreate:
+    """Give the values of a new transfer to the counter account, as a client sends them."""
+    return TransactionCreate(
+        kind="transfer", amount=amount, date=DAY, counter_account_id=counter.id, counter_amount=arrives_as
     )
 
 
@@ -323,7 +333,7 @@ def test_create_does_not_hide_a_refusal_of_the_database_with_a_different_cause(
     transaction_service.create(stored_ada, account_of_ada.id, new_transaction())
     # These values did not go through the checks of the model. The database refuses the long description.
     too_long = TransactionCreate.model_construct(
-        kind="expense", amount=500, date=DAY, description="a" * 201, category_id=food.id
+        kind=TransactionKind.EXPENSE, amount=500, date=DAY, description="a" * 201, category_id=food.id
     )
 
     with pytest.raises(IntegrityError, match="ck_transaction_description_length"):
@@ -1140,3 +1150,247 @@ def test_update_accepts_null_for_a_value_that_the_transaction_does_not_have(
 
     assert (changed_expense.amount, changed_expense.counter_amount) == (990, None)
     assert (changed_transfer.amount, changed_transfer.category, changed_transfer.counter_amount) == (7500, None, None)
+
+
+def test_create_records_a_transfer_as_one_row_with_no_counter_amount(
+    session: Session,
+    transaction_service: TransactionService,
+    stored_ada: User,
+    account_of_ada: Account,
+    savings_of_ada: Account,
+) -> None:
+    created = transaction_service.create(stored_ada, account_of_ada.id, new_transfer_to(savings_of_ada))
+
+    # The counter account has no row of its own.
+    assert rows_of(session, savings_of_ada) == []
+    (row,) = rows_of(session, account_of_ada)
+    assert (row.id, row.kind, row.amount, row.date) == (created.id, TransactionKind.TRANSFER, 5000, DAY)
+    assert (row.counter_account_id, row.counter_amount) == (savings_of_ada.id, None)
+    assert (row.category_id, row.created_by) == (None, stored_ada.id)
+
+
+def test_create_gives_the_transfer_as_the_client_sees_it(
+    transaction_service: TransactionService,
+    stored_ada: User,
+    account_of_ada: Account,
+    savings_of_ada: Account,
+) -> None:
+    created = transaction_service.create(stored_ada, account_of_ada.id, new_transfer_to(savings_of_ada))
+
+    assert (created.kind, created.account_id, created.amount) == (TransactionKind.TRANSFER, account_of_ada.id, 5000)
+    assert (created.currency, created.category, created.created_by) == ("EUR", None, stored_ada.id)
+    assert (created.counter_account_id, created.counter_account_name) == (savings_of_ada.id, "Rainy day")
+    assert created.counter_amount is None
+    assert transaction_service.get(stored_ada, account_of_ada.id, created.id) == created
+    assert transaction_service.get(stored_ada, savings_of_ada.id, created.id) == created
+
+
+def test_create_records_a_transfer_between_two_currencies_with_the_two_amounts(
+    session: Session,
+    transaction_service: TransactionService,
+    stored_ada: User,
+    account_of_ada: Account,
+    dollars_of_ada: Account,
+) -> None:
+    created = transaction_service.create(
+        stored_ada, account_of_ada.id, new_transfer_to(dollars_of_ada, arrives_as=5400)
+    )
+
+    assert (created.amount, created.currency, created.counter_amount) == (5000, "EUR", 5400)
+    assert (created.counter_account_id, created.counter_account_name) == (dollars_of_ada.id, "Travel")
+    assert [(row.amount, row.counter_amount) for row in rows_of(session, account_of_ada)] == [(5000, 5400)]
+
+
+def test_a_transfer_changes_the_balance_of_its_two_accounts(
+    transaction_service: TransactionService,
+    account_service: AccountService,
+    stored_ada: User,
+    account_of_ada: Account,
+    savings_of_ada: Account,
+    dollars_of_ada: Account,
+) -> None:
+    transaction_service.create(stored_ada, account_of_ada.id, new_transfer_to(savings_of_ada, amount=3000))
+    transaction_service.create(stored_ada, account_of_ada.id, new_transfer_to(dollars_of_ada, arrives_as=5400))
+
+    balances = [
+        account_service.get(stored_ada, each.id).balance for each in (account_of_ada, savings_of_ada, dollars_of_ada)
+    ]
+    # The account in the second currency receives the counter amount.
+    assert balances == [-8000, 3000, 5400]
+
+
+def test_create_refuses_a_transfer_between_two_currencies_with_no_counter_amount(
+    session: Session,
+    transaction_service: TransactionService,
+    stored_ada: User,
+    account_of_ada: Account,
+    dollars_of_ada: Account,
+) -> None:
+    with pytest.raises(TransferCounterAmountRequiredError):
+        transaction_service.create(stored_ada, account_of_ada.id, new_transfer_to(dollars_of_ada))
+
+    assert amounts_of(session, account_of_ada) == []
+
+
+def test_create_refuses_a_transfer_in_one_currency_with_a_counter_amount(
+    session: Session,
+    transaction_service: TransactionService,
+    stored_ada: User,
+    account_of_ada: Account,
+    savings_of_ada: Account,
+) -> None:
+    # Also a counter amount that is the same as the amount.
+    with pytest.raises(TransferCounterAmountNotAllowedError):
+        transaction_service.create(stored_ada, account_of_ada.id, new_transfer_to(savings_of_ada, arrives_as=5000))
+
+    assert amounts_of(session, account_of_ada) == []
+
+
+def test_create_refuses_a_transfer_to_the_same_account(
+    session: Session, transaction_service: TransactionService, stored_ada: User, account_of_ada: Account
+) -> None:
+    with pytest.raises(TransferSameAccountError):
+        transaction_service.create(stored_ada, account_of_ada.id, new_transfer_to(account_of_ada))
+
+    assert amounts_of(session, account_of_ada) == []
+
+
+@pytest.mark.parametrize("role", [AccountRole.WRITER, AccountRole.OWNER])
+def test_a_member_with_the_right_to_write_in_the_two_accounts_records_a_transfer(
+    session: Session,
+    transaction_service: TransactionService,
+    stored_grace: User,
+    account_of_ada: Account,
+    savings_of_ada: Account,
+    add_member: Callable[[Account, User, AccountRole], AccountMember],
+    role: AccountRole,
+) -> None:
+    add_member(account_of_ada, stored_grace, AccountRole.WRITER)
+    add_member(savings_of_ada, stored_grace, role)
+
+    created = transaction_service.create(stored_grace, account_of_ada.id, new_transfer_to(savings_of_ada))
+
+    assert (created.created_by, created.counter_account_name) == (stored_grace.id, "Rainy day")
+    assert amounts_of(session, account_of_ada) == [5000]
+
+
+def test_create_refuses_a_transfer_to_an_account_where_the_person_is_a_reader(
+    session: Session,
+    transaction_service: TransactionService,
+    stored_grace: User,
+    account_of_ada: Account,
+    savings_of_ada: Account,
+    add_member: Callable[[Account, User, AccountRole], AccountMember],
+) -> None:
+    add_member(account_of_ada, stored_grace, AccountRole.OWNER)
+    add_member(savings_of_ada, stored_grace, AccountRole.READER)
+
+    with pytest.raises(TransferAccountForbiddenError):
+        transaction_service.create(stored_grace, account_of_ada.id, new_transfer_to(savings_of_ada))
+
+    assert amounts_of(session, account_of_ada) == []
+
+
+def test_create_refuses_a_transfer_from_an_account_where_the_person_is_a_reader(
+    session: Session,
+    transaction_service: TransactionService,
+    stored_grace: User,
+    account_of_ada: Account,
+    savings_of_ada: Account,
+    add_member: Callable[[Account, User, AccountRole], AccountMember],
+) -> None:
+    add_member(account_of_ada, stored_grace, AccountRole.READER)
+    add_member(savings_of_ada, stored_grace, AccountRole.OWNER)
+
+    # The refusal is the one of the account of the path.
+    with pytest.raises(AccountActionForbiddenError):
+        transaction_service.create(stored_grace, account_of_ada.id, new_transfer_to(savings_of_ada))
+
+    assert amounts_of(session, account_of_ada) == []
+
+
+def test_create_refuses_a_counter_account_that_the_person_cannot_see(
+    session: Session,
+    transaction_service: TransactionService,
+    stored_ada: User,
+    account_of_ada: Account,
+    savings: Account,
+) -> None:
+    # The person is not a member of the second account.
+    with pytest.raises(TransferCounterAccountNotFoundError):
+        transaction_service.create(stored_ada, account_of_ada.id, new_transfer_to(savings))
+    # The same error as for an account that does not exist, so a person learns nothing.
+    with pytest.raises(TransferCounterAccountNotFoundError):
+        transaction_service.create(
+            stored_ada,
+            account_of_ada.id,
+            TransactionCreate(kind="transfer", amount=5000, date=DAY, counter_account_id=uuid.uuid4()),
+        )
+
+    assert amounts_of(session, account_of_ada) == []
+
+
+def test_a_person_who_cannot_see_the_counter_account_does_not_learn_its_currency(
+    transaction_service: TransactionService, stored_ada: User, account_of_ada: Account, dollars: Account
+) -> None:
+    # The check of the counter account comes before the check of the counter amount.
+    with pytest.raises(TransferCounterAccountNotFoundError):
+        transaction_service.create(stored_ada, account_of_ada.id, new_transfer_to(dollars))
+    with pytest.raises(TransferCounterAccountNotFoundError):
+        transaction_service.create(stored_ada, account_of_ada.id, new_transfer_to(dollars, arrives_as=5400))
+
+
+def test_a_person_with_no_right_to_write_learns_nothing_about_a_counter_account(
+    transaction_service: TransactionService, stored_grace: User, account_of_ada: Account, savings_of_ada: Account
+) -> None:
+    # The check of the account of the path comes before the check of the counter account.
+    with pytest.raises(AccountNotFoundError):
+        transaction_service.create(stored_grace, account_of_ada.id, new_transfer_to(savings_of_ada))
+
+
+def test_create_refuses_a_counter_account_that_a_parallel_request_removed(
+    session: Session,
+    transaction_service: TransactionService,
+    transaction_service_with_removed_account: TransactionService,
+    stored_ada: User,
+    account_of_ada: Account,
+    savings_of_ada: Account,
+) -> None:
+    # The commit of this transaction makes the rows of the user and of the accounts final.
+    transaction_service.create(stored_ada, account_of_ada.id, new_transaction())
+
+    # The search of this service finds the counter account, and then the database has no row for it.
+    with pytest.raises(TransferCounterAccountNotFoundError):
+        transaction_service_with_removed_account.create(
+            stored_ada,
+            account_of_ada.id,
+            TransactionCreate(kind="transfer", amount=5000, date=DAY, counter_account_id=uuid.uuid4()),
+        )
+
+    assert amounts_of(session, account_of_ada) == [1250]
+    # The session is not broken, so the service works after the refusal.
+    transaction_service.create(stored_ada, account_of_ada.id, new_transfer_to(savings_of_ada))
+    assert amounts_of(session, account_of_ada) == [1250, 5000]
+
+
+def test_create_does_not_hide_a_refusal_of_the_database_for_a_transfer_with_a_different_cause(
+    transaction_service: TransactionService,
+    stored_ada: User,
+    account_of_ada: Account,
+    savings_of_ada: Account,
+) -> None:
+    # The commit of this transaction makes the rows of the user and of the accounts final.
+    transaction_service.create(stored_ada, account_of_ada.id, new_transaction())
+    # These values did not go through the checks of the model. The database refuses the long description.
+    too_long = TransactionCreate.model_construct(
+        kind=TransactionKind.TRANSFER,
+        amount=500,
+        date=DAY,
+        description="a" * 201,
+        category_id=None,
+        counter_account_id=savings_of_ada.id,
+        counter_amount=None,
+    )
+
+    with pytest.raises(IntegrityError, match="ck_transaction_description_length"):
+        transaction_service.create(stored_ada, account_of_ada.id, too_long)

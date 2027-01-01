@@ -806,7 +806,7 @@
           "transactions"
         ],
         "summary": "Create",
-        "description": "Record an expense or an income in an account. An owner and a writer can do this.\n\n`amount` is a count of minor units, for example cents, in the currency of the account. It is an\ninteger that is more than zero, with no sign: `kind` gives the direction of the money. `date` is\nthe day of the transaction, for example `2027-01-15`.\n\n`description` and `category_id` are optional. The category must be one of the categories of the\nsigned-in person, and its kind must be the kind of the transaction.\n\nThe answer is 422 for a wrong value: an amount of zero, a negative amount, an amount with\ndecimals, or a kind that is not `expense` or `income`. A transfer is not possible in this route.\nThe answer is also 422 when the person has no category with the ID of the body, and when the\ncategory has a different kind.\n\nThe answer is 404 when the account does not exist, and also when the person is not a member of it.\nThe answer is 403 when the person is a reader of the account.",
+        "description": "Record an expense, an income or a transfer in an account. An owner and a writer can do this.\n\n`amount` is a count of minor units, for example cents, in the currency of the account. It is an\ninteger that is more than zero, with no sign: `kind` gives the direction of the money. `date` is\nthe day of the transaction, for example `2027-01-15`.\n\n`description` and `category_id` are optional. The category must be one of the categories of the\nsigned-in person, and its kind must be the kind of the transaction.\n\nA transfer moves money from the account of the path to a second account of the person. It is one\ntransaction, and not an expense and an income. `counter_account_id` is the account that receives\nthe money, and it is necessary. The person needs the right to write in the two accounts. When the\ntwo accounts have different currencies, `counter_amount` is necessary: the amount that the counter\naccount receives, in minor units of its own currency. The app does not convert money. When the two\naccounts have the same currency, `counter_amount` must be null or not there. A transfer has no\ncategory.\n\nThe answer is 422 for a wrong value: an amount of zero, a negative amount, an amount with\ndecimals, or a kind that is not `expense`, `income` or `transfer`. The answer is also 422 when the\nperson has no category with the ID of the body, and when the category has a different kind.\n\nFor a transfer, the answer is 422 when `counter_account_id` is not there, when it is the account of\nthe path, when the body has a category, and when `counter_amount` breaks the rule of the\ncurrencies. The answer is also 422 when an expense or an income has `counter_account_id` or\n`counter_amount`.\n\nThe answer is 404 when the account does not exist, and also when the person is not a member of it.\nThe answer is 403 when the person is a reader of the account. The counter account of a transfer\nhas the same two answers, with a message of its own.",
         "operationId": "transactions-create",
         "parameters": [
           {
@@ -848,7 +848,7 @@
             "description": "The sign-in gave no verified email address, or the role of the person in the account permits no write. For a transfer, the person needs the right to write in its two accounts."
           },
           "404": {
-            "description": "The person has no account with this ID."
+            "description": "The person has no account with this ID, or no account with the ID of the counter account of a transfer."
           },
           "409": {
             "description": "A different user has the email address of the sign-in."
@@ -1479,12 +1479,7 @@
       "TransactionCreate": {
         "properties": {
           "kind": {
-            "type": "string",
-            "enum": [
-              "expense",
-              "income"
-            ],
-            "title": "Kind"
+            "$ref": "#/components/schemas/TransactionKind"
           },
           "amount": {
             "type": "integer",
@@ -1521,6 +1516,31 @@
               }
             ],
             "title": "Category Id"
+          },
+          "counter_account_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Counter Account Id"
+          },
+          "counter_amount": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 9.223372036854776e+18,
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Counter Amount"
           }
         },
         "type": "object",
@@ -1530,7 +1550,7 @@
           "date"
         ],
         "title": "TransactionCreate",
-        "description": "What a client sends to record an expense or an income. Values that break a rule do not make this object."
+        "description": "What a client sends to record an expense, an income or a transfer.\n\nValues that break a rule do not make this object. Each kind has its own values: only an expense\nand an income can have a category, and only a transfer has a counter account and can have a\ncounter amount. Null is accepted for a value that the kind does not have.\n\nThese values do not know the two accounts of a transfer. So the service checks the counter account\nand the currencies."
       },
       "TransactionKind": {
         "type": "string",

@@ -256,13 +256,17 @@ export type TransactionCategoryPublic = {
 /**
  * TransactionCreate
  *
- * What a client sends to record an expense or an income. Values that break a rule do not make this object.
+ * What a client sends to record an expense, an income or a transfer.
+ *
+ * Values that break a rule do not make this object. Each kind has its own values: only an expense
+ * and an income can have a category, and only a transfer has a counter account and can have a
+ * counter amount. Null is accepted for a value that the kind does not have.
+ *
+ * These values do not know the two accounts of a transfer. So the service checks the counter account
+ * and the currencies.
  */
 export type TransactionCreate = {
-    /**
-     * Kind
-     */
-    kind: 'expense' | 'income';
+    kind: TransactionKind;
     /**
      * Amount
      */
@@ -279,6 +283,14 @@ export type TransactionCreate = {
      * Category Id
      */
     category_id?: string | null;
+    /**
+     * Counter Account Id
+     */
+    counter_account_id?: string | null;
+    /**
+     * Counter Amount
+     */
+    counter_amount?: number | null;
 };
 
 /**
@@ -1078,7 +1090,7 @@ export type TransactionsCreateErrors = {
      */
     403: unknown;
     /**
-     * The person has no account with this ID.
+     * The person has no account with this ID, or no account with the ID of the counter account of a transfer.
      */
     404: unknown;
     /**
