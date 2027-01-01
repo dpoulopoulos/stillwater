@@ -10,6 +10,7 @@ from app.models.user import User
 from app.repositories.account import AccountRepository
 from app.repositories.account_member import AccountMemberRepository
 from app.repositories.category import CategoryRepository
+from app.repositories.transaction import TransactionRepository
 from app.repositories.user import UserRepository
 from app.services.account import AccountService
 from app.services.category import CategoryService
@@ -78,14 +79,25 @@ def get_account_member_repository(session: SessionDep) -> AccountMemberRepositor
 AccountMemberRepositoryDep = Annotated[AccountMemberRepository, Depends(get_account_member_repository)]
 
 
+def get_transaction_repository(session: SessionDep) -> TransactionRepository:
+    """Give a transaction repository that uses the session of the request."""
+    return TransactionRepository(session)
+
+
+TransactionRepositoryDep = Annotated[TransactionRepository, Depends(get_transaction_repository)]
+
+
 def get_account_service(
     session: SessionDep,
     account_repository: AccountRepositoryDep,
     account_member_repository: AccountMemberRepositoryDep,
     user_repository: UserRepositoryDep,
+    transaction_repository: TransactionRepositoryDep,
 ) -> AccountService:
     """Give an account service that uses the session of the request."""
-    return AccountService(session, account_repository, account_member_repository, user_repository)
+    return AccountService(
+        session, account_repository, account_member_repository, user_repository, transaction_repository
+    )
 
 
 AccountServiceDep = Annotated[AccountService, Depends(get_account_service)]

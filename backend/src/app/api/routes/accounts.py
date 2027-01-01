@@ -39,13 +39,21 @@ def create(user: CurrentUser, account_service: AccountServiceDep, account_create
 
     The spaces at the two ends of the name go. The answer is 422 when the name is empty or longer than
     100 characters, when the type is not in the list, or when the currency is not an ISO 4217 code.
+
+    `opening_balance` is what the account held before its first transaction. It is an integer of minor
+    units, for example cents, and it is 0 when the body does not have it. It can be below zero, for
+    example for a credit card with a debt. The answer is 422 when it is not an integer.
     """
     return account_service.create(user, account_create)
 
 
 @router.get("")
 def list_all(user: CurrentUser, account_service: AccountServiceDep) -> list[AccountPublic]:
-    """Return the accounts where the signed-in person is a member, in the order of the names."""
+    """Return the accounts where the signed-in person is a member, in the order of the names.
+
+    Each account has its `balance`: the opening balance and each transaction of the account together.
+    It is an integer of minor units, for example cents, in the currency of the account.
+    """
     return account_service.list_for_user(user)
 
 
@@ -65,13 +73,15 @@ def get(user: CurrentUser, account_service: AccountServiceDep, account_id: uuid.
 def update(
     user: CurrentUser, account_service: AccountServiceDep, account_id: uuid.UUID, account_update: AccountUpdate
 ) -> AccountPublic:
-    """Change the name or the type of an account. Only an owner can do this.
+    """Change the name, the type or the opening balance of an account. Only an owner can do this.
 
     A field that the body does not have stays as it is. The rules for the values are the same as for a
     new account, and the answer is 422 for a wrong value.
 
+    A change of the opening balance changes the balance by the same amount.
+
     The currency cannot change, because the amounts of the account are in its currency. The answer is 422
-    when the body has `currency`, or a different field that is not `name` or `type`.
+    when the body has `currency`, or a different field that is not `name`, `type` or `opening_balance`.
 
     The answer is 404 when the account does not exist, and also when the person is not a member of it.
     The answer is 403 when the person is a member, but not an owner.

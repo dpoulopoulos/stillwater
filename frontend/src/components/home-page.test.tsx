@@ -42,6 +42,8 @@ test('the home page shows the accounts of the user', async () => {
           currency: 'EUR',
           created_at: '2026-12-31T10:00:00Z',
           role: 'owner',
+          opening_balance: 0,
+          balance: 0,
         },
       ],
     },

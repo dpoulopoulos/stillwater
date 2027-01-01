@@ -27,6 +27,7 @@ from app.models.account import (
     AccountType,
     AccountUpdate,
 )
+from app.models.transaction import Transaction, TransactionKind
 from app.models.user import User
 from app.rights import AccountAction
 from app.services import account as account_service_module
@@ -1040,3 +1041,180 @@ def test_two_owners_who_go_at_the_same_time_leave_one_owner(
     assert sorted(results) == ["done", "refused"]
     with Session(get_engine()) as check:
         assert [role for _, role in members_of(check, account_id)].count("owner") == 1
+
+
+def test_a_new_account_with_no_opening_balance_has_the_balance_zero(
+    account_service: AccountService, stored_ada: User
+) -> None:
+    created = account_service.create(stored_ada, new_account())
+
+    assert (created.opening_balance, created.balance) == (0, 0)
+    assert account_service.get(stored_ada, created.id).balance == 0
+
+
+@pytest.mark.parametrize("opening_balance", [10000, -25000])
+def test_create_keeps_the_opening_balance_and_the_balance_starts_there(
+    session: Session, account_service: AccountService, stored_ada: User, opening_balance: int
+) -> None:
+    created = account_service.create(
+        stored_ada,
+        AccountCreate(name="Card", type=AccountType.CREDIT_CARD, currency="EUR", opening_balance=opening_balance),
+    )
+
+    assert (created.opening_balance, created.balance) == (opening_balance, opening_balance)
+    session.expire_all()
+    assert session.exec(select(Account).where(Account.id == created.id)).one().opening_balance == opening_balance
+    assert account_service.get(stored_ada, created.id) == created
+
+
+def test_the_balance_is_the_opening_balance_with_the_incomes_and_without_the_expenses(
+    session: Session,
+    account_service: AccountService,
+    account: Account,
+    stored_ada: User,
+    add_member: Callable[[Account, User, AccountRole], AccountMember],
+    record: Callable[..., Transaction],
+) -> None:
+    add_member(account, stored_ada, AccountRole.OWNER)
+    account_service.update(stored_ada, account.id, AccountUpdate(opening_balance=10000))
+    record(account, TransactionKind.INCOME, 5000)
+    record(account, TransactionKind.EXPENSE, 2000)
+
+    found = account_service.get(stored_ada, account.id)
+
+    assert (found.opening_balance, found.balance) == (10000, 13000)
+
+
+def test_a_transfer_lowers_one_balance_and_raises_the_other_by_the_same_amount(
+    account_service: AccountService,
+    account: Account,
+    savings: Account,
+    stored_ada: User,
+    add_member: Callable[[Account, User, AccountRole], AccountMember],
+    record: Callable[..., Transaction],
+) -> None:
+    add_member(account, stored_ada, AccountRole.OWNER)
+    add_member(savings, stored_ada, AccountRole.OWNER)
+
+    record(account, TransactionKind.TRANSFER, 3000, to=savings)
+
+    assert account_service.get(stored_ada, account.id).balance == -3000
+    assert account_service.get(stored_ada, savings.id).balance == 3000
+
+
+def test_a_transfer_to_a_different_currency_raises_the_balance_by_the_counter_amount(
+    account_service: AccountService,
+    account: Account,
+    dollars: Account,
+    stored_ada: User,
+    add_member: Callable[[Account, User, AccountRole], AccountMember],
+    record: Callable[..., Transaction],
+) -> None:
+    add_member(account, stored_ada, AccountRole.OWNER)
+    add_member(dollars, stored_ada, AccountRole.OWNER)
+
+    record(account, TransactionKind.TRANSFER, 10000, to=dollars, arrives_as=10800)
+
+    assert account_service.get(stored_ada, account.id).balance == -10000
+    assert account_service.get(stored_ada, dollars.id).balance == 10800
+
+
+@pytest.mark.parametrize(("opening_balance", "balance"), [(12500, 15500), (0, 3000), (-4000, -1000)])
+def test_a_change_of_the_opening_balance_changes_the_balance_by_the_same_amount(
+    session: Session,
+    account_service: AccountService,
+    account: Account,
+    stored_ada: User,
+    add_member: Callable[[Account, User, AccountRole], AccountMember],
+    record: Callable[..., Transaction],
+    opening_balance: int,
+    balance: int,
+) -> None:
+    add_member(account, stored_ada, AccountRole.OWNER)
+    account_service.update(stored_ada, account.id, AccountUpdate(opening_balance=10000))
+    record(account, TransactionKind.INCOME, 5000)
+    record(account, TransactionKind.EXPENSE, 2000)
+
+    changed = account_service.update(stored_ada, account.id, AccountUpdate(opening_balance=opening_balance))
+
+    assert (changed.opening_balance, changed.balance) == (opening_balance, balance)
+    assert account_service.get(stored_ada, account.id) == changed
+    # A rollback removes only the changes after the last commit.
+    session.rollback()
+    assert session.exec(select(Account).where(Account.id == account.id)).one().opening_balance == opening_balance
+
+
+def test_a_change_with_no_opening_balance_keeps_the_opening_balance(
+    account_service: AccountService, stored_ada: User
+) -> None:
+    created = account_service.create(
+        stored_ada, AccountCreate(name="Everyday", type=AccountType.CURRENT, currency="EUR", opening_balance=10000)
+    )
+
+    changed = account_service.update(stored_ada, created.id, AccountUpdate(name="Bills"))
+
+    assert (changed.name, changed.opening_balance, changed.balance) == ("Bills", 10000, 10000)
+
+
+def test_list_for_user_gives_the_balance_of_each_account(
+    account_service: AccountService,
+    account: Account,
+    savings: Account,
+    dollars: Account,
+    stored_ada: User,
+    add_member: Callable[[Account, User, AccountRole], AccountMember],
+    record: Callable[..., Transaction],
+) -> None:
+    for each in [account, savings, dollars]:
+        add_member(each, stored_ada, AccountRole.OWNER)
+    account_service.update(stored_ada, savings.id, AccountUpdate(opening_balance=-500))
+    record(account, TransactionKind.INCOME, 50000)
+    record(account, TransactionKind.TRANSFER, 3000, to=savings)
+    record(account, TransactionKind.TRANSFER, 10000, to=dollars, arrives_as=10800)
+
+    accounts = account_service.list_for_user(stored_ada)
+
+    assert [(each.name, each.opening_balance, each.balance) for each in accounts] == [
+        ("Everyday", 0, 37000),
+        ("Rainy day", -500, 2500),
+        ("Travel", 0, 10800),
+    ]
+
+
+def test_a_reader_sees_the_balance(
+    account_service: AccountService,
+    account: Account,
+    stored_ada: User,
+    stored_grace: User,
+    add_member: Callable[[Account, User, AccountRole], AccountMember],
+    record: Callable[..., Transaction],
+) -> None:
+    add_member(account, stored_ada, AccountRole.OWNER)
+    add_member(account, stored_grace, AccountRole.READER)
+    record(account, TransactionKind.INCOME, 5000)
+
+    assert account_service.get(stored_grace, account.id).balance == 5000
+    assert [each.balance for each in account_service.list_for_user(stored_grace)] == [5000]
+
+
+@pytest.mark.parametrize("number_of_accounts", [1, 5])
+def test_the_list_needs_the_same_number_of_queries_for_each_number_of_accounts(
+    account_service: AccountService,
+    stored_ada: User,
+    add_account: Callable[[str], Account],
+    add_member: Callable[[Account, User, AccountRole], AccountMember],
+    record: Callable[..., Transaction],
+    count_queries: Callable[[], int],
+    number_of_accounts: int,
+) -> None:
+    for number in range(number_of_accounts):
+        each = add_account(f"Account {number}")
+        add_member(each, stored_ada, AccountRole.OWNER)
+        record(each, TransactionKind.INCOME, 100)
+    before = count_queries()
+
+    accounts = account_service.list_for_user(stored_ada)
+
+    assert len(accounts) == number_of_accounts
+    # One query for the accounts, and one for all the balances.
+    assert count_queries() - before == 2

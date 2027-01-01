@@ -4,6 +4,7 @@ from enum import StrEnum
 from typing import Annotated
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, StringConstraints
+from pydantic import Field as PydanticField
 from pydantic_core import PydanticCustomError
 from sqlalchemy import BigInteger, CheckConstraint, UniqueConstraint
 from sqlmodel import AutoString, Field, SQLModel
@@ -90,6 +91,9 @@ def _known_currency(code: str) -> str:
 # The spaces at the two ends go first. Then the name must have 1 to 100 characters.
 AccountName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
 CurrencyCode = Annotated[str, AfterValidator(_known_currency)]
+# A count of minor units, with a sign. It must fit in the column, which has 64 bits. Text and a number
+# with a fraction are refused, and not changed to an integer.
+OpeningBalance = Annotated[int, PydanticField(strict=True, ge=-(2**63), le=2**63 - 1)]
 
 
 class AccountCreate(BaseModel):
@@ -98,6 +102,8 @@ class AccountCreate(BaseModel):
     name: AccountName
     type: AccountType
     currency: CurrencyCode
+    # What the account held before its first transaction. Below zero for a debt.
+    opening_balance: OpeningBalance = 0
 
 
 class AccountUpdate(BaseModel):
@@ -113,10 +119,11 @@ class AccountUpdate(BaseModel):
 
     name: AccountName | None = None
     type: AccountType | None = None
+    opening_balance: OpeningBalance | None = None
 
 
 class AccountPublic(BaseModel):
-    """What a client learns about an account. It has no balance for now."""
+    """What a client learns about an account."""
 
     id: uuid.UUID
     name: str
@@ -125,6 +132,12 @@ class AccountPublic(BaseModel):
     created_at: datetime
     # The role of the person who asks. Another member of the same account can see another role.
     role: AccountRole
+    # The two amounts are counts of minor units, for example cents, in the currency of the account.
+    # Each one can be below zero.
+    opening_balance: int
+    # The opening balance and each transaction of the account together. The app calculates it for
+    # each answer, and does not store it.
+    balance: int
 
 
 # The spaces at the two ends go first. No email address is longer than 320 characters.

@@ -25,6 +25,7 @@ from app.models.account import (
 from app.models.user import User
 from app.repositories.account import AccountRepository
 from app.repositories.account_member import AccountMemberRepository
+from app.repositories.transaction import TransactionRepository
 from app.repositories.user import UserRepository
 from app.rights import AccountAction, role_can
 
@@ -38,12 +39,15 @@ class AccountService:
         account_repository: AccountRepository,
         account_member_repository: AccountMemberRepository,
         user_repository: UserRepository,
+        transaction_repository: TransactionRepository,
     ) -> None:
         self.session = session
         self.account_repository = account_repository
         self.account_member_repository = account_member_repository
         # The service only reads the users, to find the person that an owner shares an account with.
         self.user_repository = user_repository
+        # The service only reads the transactions, to calculate the balance of an account.
+        self.transaction_repository = transaction_repository
 
     def create(self, user: User, account_create: AccountCreate) -> AccountPublic:
         """Make an account, and make the person its owner.
@@ -51,17 +55,28 @@ class AccountService:
         The two rows are in one transaction. If the second one fails, the first one does not stay.
         """
         account = self.account_repository.save(
-            Account(name=account_create.name, type=account_create.type, currency=account_create.currency)
+            Account(
+                name=account_create.name,
+                type=account_create.type,
+                currency=account_create.currency,
+                opening_balance=account_create.opening_balance,
+            )
         )
         self.account_member_repository.save(
             AccountMember(account_id=account.id, user_id=user.id, role=AccountRole.OWNER)
         )
         self.session.commit()
-        return self._to_public(account, AccountRole.OWNER)
+        # A new account has no transactions, so its balance is its opening balance.
+        return self._to_public(account, AccountRole.OWNER, account.opening_balance)
 
     def list_for_user(self, user: User) -> list[AccountPublic]:
-        """Give each account where the person is a member, in the order of the names."""
-        return [self._to_public(account, role) for account, role in self.account_repository.list_by_user(user.id)]
+        """Give each account where the person is a member, in the order of the names.
+
+        One query gives the balances of all the accounts.
+        """
+        accounts = self.account_repository.list_by_user(user.id)
+        balances = self._balances_of([account for account, _ in accounts])
+        return [self._to_public(account, role, balances[account.id]) for account, role in accounts]
 
     def get(self, user: User, account_id: uuid.UUID) -> AccountPublic:
         """Give the account with this ID, if the person is a member of it.
@@ -71,13 +86,15 @@ class AccountService:
                 The error is the same for the two causes, so a stranger does not learn that an account exists.
         """
         account, role = self._get_for_action(user, account_id, AccountAction.READ)
-        return self._to_public(account, role)
+        return self._to_public(account, role, self._balance_of(account))
 
     def update(self, user: User, account_id: uuid.UUID, account_update: AccountUpdate) -> AccountPublic:
-        """Change the name or the type of an account. Only an owner can do this.
+        """Change the name, the type or the opening balance of an account. Only an owner can do this.
 
         A value that the change does not have stays as it is. The currency never changes: the amounts
         of an account are in its currency, so a change makes them wrong.
+
+        A change of the opening balance changes the balance by the same amount.
 
         Raises:
             AccountNotFoundError: If the account does not exist, or if the person is not a member of it.
@@ -87,7 +104,7 @@ class AccountService:
         # A value of `None` tells that the client gave no value for the field.
         self.account_repository.update(account, account_update.model_dump(exclude_none=True))
         self.session.commit()
-        return self._to_public(account, role)
+        return self._to_public(account, role, self._balance_of(account))
 
     def delete(self, user: User, account_id: uuid.UUID) -> None:
         """Remove an account. Only an owner can do this. The member rows go with the account.
@@ -251,9 +268,22 @@ class AccountService:
             raise AccountActionForbiddenError()
         return account, role
 
+    def _balance_of(self, account: Account) -> int:
+        """Give the balance of one account. See `_balances_of`."""
+        return self._balances_of([account])[account.id]
+
+    def _balances_of(self, accounts: list[Account]) -> dict[uuid.UUID, int]:
+        """Give the balance of each account, with the ID of the account as the key.
+
+        A balance is the opening balance and what the transactions of the account add and take away.
+        One query reads the transactions of all the accounts.
+        """
+        changes = self.transaction_repository.net_change_by_account([account.id for account in accounts])
+        return {account.id: account.opening_balance + changes[account.id] for account in accounts}
+
     @staticmethod
-    def _to_public(account: Account, role: AccountRole) -> AccountPublic:
-        """Give the account as a client sees it, with the role of the person who asks."""
+    def _to_public(account: Account, role: AccountRole, balance: int) -> AccountPublic:
+        """Give the account as a client sees it, with the role of the person who asks and the balance."""
         return AccountPublic(
             id=account.id,
             name=account.name,
@@ -261,6 +291,8 @@ class AccountService:
             currency=account.currency,
             created_at=account.created_at,
             role=role,
+            opening_balance=account.opening_balance,
+            balance=balance,
         )
 
     @staticmethod
