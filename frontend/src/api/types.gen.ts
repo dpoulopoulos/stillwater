@@ -348,7 +348,8 @@ export type TransactionPublic = {
  *
  * What a client sends to change a transaction. A field that the client does not send stays as it is.
  *
- * Null removes the description or the category. The rules for the values are the same as for a new transaction.
+ * Null removes the description, the category or the counter amount. The rules for the values are the
+ * same as for a new transaction.
  */
 export type TransactionUpdate = {
     /**
@@ -367,6 +368,10 @@ export type TransactionUpdate = {
      * Category Id
      */
     category_id?: string | null;
+    /**
+     * Counter Amount
+     */
+    counter_amount?: number | null;
 };
 
 /**

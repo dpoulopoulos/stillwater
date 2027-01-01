@@ -123,7 +123,8 @@ class TransactionCreate(BaseModel):
 class TransactionUpdate(BaseModel):
     """What a client sends to change a transaction. A field that the client does not send stays as it is.
 
-    Null removes the description or the category. The rules for the values are the same as for a new transaction.
+    Null removes the description, the category or the counter amount. The rules for the values are the
+    same as for a new transaction.
     """
 
     # Null is different from a field that is not there. So the service must read only the fields that
@@ -139,6 +140,10 @@ class TransactionUpdate(BaseModel):
     date: TransactionDate | None = BodyField(default=None, json_schema_extra=_without_null)
     description: Description | None = None
     category_id: uuid.UUID | None = None
+    # The amount that the counter account of a transfer receives, in its own currency. These values do
+    # not know the kind of the transaction and the currencies of the accounts. So the service checks
+    # that the transaction can have the value.
+    counter_amount: Amount | None = None
 
     @field_validator("amount", "date")
     @classmethod

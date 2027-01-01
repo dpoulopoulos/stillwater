@@ -12,8 +12,12 @@ from app.exceptions import (
     AccountNotFoundError,
     TransactionCategoryKindMismatchError,
     TransactionCategoryNotOwnError,
+    TransactionCounterAmountError,
     TransactionNotFoundError,
     TransferAccountForbiddenError,
+    TransferCategoryError,
+    TransferCounterAmountNotAllowedError,
+    TransferCounterAmountRequiredError,
 )
 from app.models.account import Account, AccountMember, AccountRole
 from app.models.category import Category, CategoryKind
@@ -1017,3 +1021,122 @@ def test_a_transfer_is_not_there_when_a_parallel_request_deleted_its_second_acco
         transaction_service_with_removed_account.get(stored_ada, account_of_ada.id, transfer_of_ada.id)
     with pytest.raises(TransactionNotFoundError):
         transaction_service_with_removed_account.delete(stored_ada, account_of_ada.id, transfer_of_ada.id)
+
+
+def test_update_changes_the_two_amounts_of_a_transfer_between_two_currencies(
+    session: Session,
+    transaction_service: TransactionService,
+    stored_ada: User,
+    account_of_ada: Account,
+    transfer_to_dollars: Transaction,
+) -> None:
+    changed = transaction_service.update(
+        stored_ada, account_of_ada.id, transfer_to_dollars.id, TransactionUpdate(amount=10000, counter_amount=10700)
+    )
+
+    assert (changed.amount, changed.currency, changed.counter_amount) == (10000, "EUR", 10700)
+    assert [(row.amount, row.counter_amount) for row in rows_of(session, account_of_ada)] == [(10000, 10700)]
+
+
+def test_update_keeps_the_counter_amount_that_the_change_does_not_have(
+    session: Session,
+    transaction_service: TransactionService,
+    stored_ada: User,
+    account_of_ada: Account,
+    dollars_of_ada: Account,
+    transfer_to_dollars: Transaction,
+) -> None:
+    # The path has the counter account.
+    changed = transaction_service.update(
+        stored_ada, dollars_of_ada.id, transfer_to_dollars.id, TransactionUpdate(amount=10000)
+    )
+
+    assert (changed.amount, changed.counter_amount) == (10000, 5400)
+    assert [(row.amount, row.counter_amount) for row in rows_of(session, account_of_ada)] == [(10000, 5400)]
+
+
+def test_update_cannot_remove_the_counter_amount_of_a_transfer_between_two_currencies(
+    session: Session,
+    transaction_service: TransactionService,
+    stored_ada: User,
+    account_of_ada: Account,
+    transfer_to_dollars: Transaction,
+) -> None:
+    with pytest.raises(TransferCounterAmountRequiredError):
+        transaction_service.update(
+            stored_ada, account_of_ada.id, transfer_to_dollars.id, TransactionUpdate(amount=1, counter_amount=None)
+        )
+
+    # The amount of the refused change is not there.
+    assert [(row.amount, row.counter_amount) for row in rows_of(session, account_of_ada)] == [(5000, 5400)]
+
+
+def test_update_refuses_a_counter_amount_for_a_transfer_in_one_currency(
+    session: Session,
+    transaction_service: TransactionService,
+    stored_ada: User,
+    account_of_ada: Account,
+    transfer_of_ada: Transaction,
+) -> None:
+    with pytest.raises(TransferCounterAmountNotAllowedError):
+        transaction_service.update(
+            stored_ada, account_of_ada.id, transfer_of_ada.id, TransactionUpdate(amount=1, counter_amount=5000)
+        )
+
+    assert [(row.amount, row.counter_amount) for row in rows_of(session, account_of_ada)] == [(5000, None)]
+
+
+def test_update_refuses_a_category_for_a_transfer(
+    session: Session,
+    transaction_service: TransactionService,
+    stored_ada: User,
+    account_of_ada: Account,
+    transfer_of_ada: Transaction,
+    add_category: Callable[[User, str, CategoryKind], Category],
+) -> None:
+    food = add_category(stored_ada, "Food", CategoryKind.EXPENSE)
+
+    # The refusal is the same for a category that the person does not have, so the person learns nothing.
+    for category_id in (food.id, uuid.uuid4()):
+        with pytest.raises(TransferCategoryError):
+            transaction_service.update(
+                stored_ada, account_of_ada.id, transfer_of_ada.id, TransactionUpdate(amount=1, category_id=category_id)
+            )
+
+    assert [(row.amount, row.category_id) for row in rows_of(session, account_of_ada)] == [(5000, None)]
+
+
+def test_update_refuses_a_counter_amount_for_an_expense(
+    session: Session, transaction_service: TransactionService, stored_ada: User, account_of_ada: Account
+) -> None:
+    created = transaction_service.create(stored_ada, account_of_ada.id, new_transaction())
+
+    with pytest.raises(TransactionCounterAmountError):
+        transaction_service.update(
+            stored_ada, account_of_ada.id, created.id, TransactionUpdate(amount=1, counter_amount=990)
+        )
+
+    assert [(row.amount, row.counter_amount) for row in rows_of(session, account_of_ada)] == [(1250, None)]
+
+
+def test_update_accepts_null_for_a_value_that_the_transaction_does_not_have(
+    transaction_service: TransactionService,
+    stored_ada: User,
+    account_of_ada: Account,
+    transfer_of_ada: Transaction,
+) -> None:
+    expense = transaction_service.create(stored_ada, account_of_ada.id, new_transaction())
+
+    # A form sends each field, also the ones that a transaction of this kind does not have.
+    changed_expense = transaction_service.update(
+        stored_ada, account_of_ada.id, expense.id, TransactionUpdate(amount=990, counter_amount=None)
+    )
+    changed_transfer = transaction_service.update(
+        stored_ada,
+        account_of_ada.id,
+        transfer_of_ada.id,
+        TransactionUpdate(amount=7500, category_id=None, counter_amount=None),
+    )
+
+    assert (changed_expense.amount, changed_expense.counter_amount) == (990, None)
+    assert (changed_transfer.amount, changed_transfer.category, changed_transfer.counter_amount) == (7500, None, None)

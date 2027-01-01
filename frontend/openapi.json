@@ -936,7 +936,7 @@
           "transactions"
         ],
         "summary": "Update",
-        "description": "Change the amount, the date, the description or the category of a transaction.\n\nAn owner and a writer can do this, also for a transaction that a different member recorded. A\nfield that the body does not have stays as it is. Null removes the description or the category.\nThe rules for the values are the same as for a new transaction, and the answer is 422 for a wrong value.\n\nThe kind and the account cannot change. The answer is 422 when the body has `kind`, `account_id`,\nor a different field that is not one of the four.\n\nA new category must be one of the categories of the signed-in person, with the kind of the\ntransaction. The category of a transaction that a different member recorded belongs to that\nmember. The person can keep it, remove it with null, or set one of their own.\n\nThe path of a transfer can have each of its two accounts. A change of a transfer needs the right\nto write in the two.\n\nThe answer is 404 when the account does not exist, and also when the person is not a member of it.\nThe answer is 403 when the person is a reader of the account, and when the person cannot write in\nthe second account of a transfer. The answer is 404, with a different message, when the account\nhas no transaction with this ID.",
+        "description": "Change the amount, the date, the description or the category of a transaction.\n\nAn owner and a writer can do this, also for a transaction that a different member recorded. A\nfield that the body does not have stays as it is. Null removes the description or the category.\nThe rules for the values are the same as for a new transaction, and the answer is 422 for a wrong value.\n\nThe kind and the account cannot change, and the counter account of a transfer cannot change. The\nanswer is 422 when the body has `kind`, `account_id`, `counter_account_id`, or a different field\nthat is not one of the five.\n\nA new category must be one of the categories of the signed-in person, with the kind of the\ntransaction. The category of a transaction that a different member recorded belongs to that\nmember. The person can keep it, remove it with null, or set one of their own.\n\nThe path of a transfer can have each of its two accounts. A change of a transfer needs the right\nto write in the two. `counter_amount` is the amount that the counter account receives, in minor\nunits of its own currency. A transfer between two currencies always has one, so null is refused.\nA transfer in one currency never has one. A transfer has no category. An expense and an income\nhave no counter amount. The answer is 422 for a value that the transaction cannot have. Null is\naccepted for a value that the transaction does not have.\n\nThe answer is 404 when the account does not exist, and also when the person is not a member of it.\nThe answer is 403 when the person is a reader of the account, and when the person cannot write in\nthe second account of a transfer. The answer is 404, with a different message, when the account\nhas no transaction with this ID.",
         "operationId": "transactions-update",
         "parameters": [
           {
@@ -1699,12 +1699,25 @@
               }
             ],
             "title": "Category Id"
+          },
+          "counter_amount": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 9.223372036854776e+18,
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Counter Amount"
           }
         },
         "additionalProperties": false,
         "type": "object",
         "title": "TransactionUpdate",
-        "description": "What a client sends to change a transaction. A field that the client does not send stays as it is.\n\nNull removes the description or the category. The rules for the values are the same as for a new transaction."
+        "description": "What a client sends to change a transaction. A field that the client does not send stays as it is.\n\nNull removes the description, the category or the counter amount. The rules for the values are the\nsame as for a new transaction."
       },
       "UserPublic": {
         "properties": {
