@@ -14,6 +14,7 @@ from app.repositories.transaction import TransactionRepository
 from app.repositories.user import UserRepository
 from app.services.account import AccountService
 from app.services.category import CategoryService
+from app.services.transaction import TransactionService
 from app.services.user import UserService
 
 
@@ -109,3 +110,16 @@ def get_category_service(session: SessionDep, category_repository: CategoryRepos
 
 
 CategoryServiceDep = Annotated[CategoryService, Depends(get_category_service)]
+
+
+def get_transaction_service(
+    session: SessionDep,
+    transaction_repository: TransactionRepositoryDep,
+    category_repository: CategoryRepositoryDep,
+    account_service: AccountServiceDep,
+) -> TransactionService:
+    """Give a transaction service that uses the session of the request."""
+    return TransactionService(session, transaction_repository, category_repository, account_service)
+
+
+TransactionServiceDep = Annotated[TransactionService, Depends(get_transaction_service)]

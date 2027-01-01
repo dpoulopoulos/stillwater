@@ -232,6 +232,129 @@ export type TopCategoryPublic = {
 };
 
 /**
+ * TransactionCategoryPublic
+ *
+ * What a member of an account learns about the category of a transaction.
+ *
+ * The category can belong to a different member, so this has no more than the two names.
+ */
+export type TransactionCategoryPublic = {
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Name
+     */
+    name: string;
+    /**
+     * Parent Name
+     */
+    parent_name: string | null;
+};
+
+/**
+ * TransactionCreate
+ *
+ * What a client sends to record an expense or an income. Values that break a rule do not make this object.
+ */
+export type TransactionCreate = {
+    /**
+     * Kind
+     */
+    kind: 'expense' | 'income';
+    /**
+     * Amount
+     */
+    amount: number;
+    /**
+     * Date
+     */
+    date: string;
+    /**
+     * Description
+     */
+    description?: string | null;
+    /**
+     * Category Id
+     */
+    category_id?: string | null;
+};
+
+/**
+ * TransactionKind
+ */
+export type TransactionKind = 'expense' | 'income' | 'transfer';
+
+/**
+ * TransactionPublic
+ *
+ * What a client learns about one transaction.
+ */
+export type TransactionPublic = {
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Account Id
+     */
+    account_id: string;
+    kind: TransactionKind;
+    /**
+     * Amount
+     */
+    amount: number;
+    /**
+     * Currency
+     */
+    currency: string;
+    /**
+     * Date
+     */
+    date: string;
+    /**
+     * Description
+     */
+    description: string | null;
+    category: TransactionCategoryPublic | null;
+    /**
+     * Created By
+     */
+    created_by: string;
+    /**
+     * Created At
+     */
+    created_at: string;
+};
+
+/**
+ * TransactionUpdate
+ *
+ * What a client sends to change a transaction. A field that the client does not send stays as it is.
+ *
+ * Null removes the description or the category. The rules for the values are the same as for a new transaction.
+ */
+export type TransactionUpdate = {
+    /**
+     * Amount
+     */
+    amount?: number;
+    /**
+     * Date
+     */
+    date?: string;
+    /**
+     * Description
+     */
+    description?: string | null;
+    /**
+     * Category Id
+     */
+    category_id?: string | null;
+};
+
+/**
  * UserPublic
  *
  * What a client learns about a user.
@@ -912,3 +1035,199 @@ export type CategoriesUpdateResponses = {
 };
 
 export type CategoriesUpdateResponse = CategoriesUpdateResponses[keyof CategoriesUpdateResponses];
+
+export type TransactionsCreateData = {
+    body: TransactionCreate;
+    path: {
+        /**
+         * Account Id
+         */
+        account_id: string;
+    };
+    query?: never;
+    url: '/api/v1/accounts/{account_id}/transactions';
+};
+
+export type TransactionsCreateErrors = {
+    /**
+     * Nobody is signed in.
+     */
+    401: unknown;
+    /**
+     * The sign-in gave no verified email address, or the role of the person in the account permits no write.
+     */
+    403: unknown;
+    /**
+     * The person has no account with this ID.
+     */
+    404: unknown;
+    /**
+     * A different user has the email address of the sign-in.
+     */
+    409: unknown;
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type TransactionsCreateError = TransactionsCreateErrors[keyof TransactionsCreateErrors];
+
+export type TransactionsCreateResponses = {
+    /**
+     * Successful Response
+     */
+    201: TransactionPublic;
+};
+
+export type TransactionsCreateResponse = TransactionsCreateResponses[keyof TransactionsCreateResponses];
+
+export type TransactionsDeleteData = {
+    body?: never;
+    path: {
+        /**
+         * Account Id
+         */
+        account_id: string;
+        /**
+         * Transaction Id
+         */
+        transaction_id: string;
+    };
+    query?: never;
+    url: '/api/v1/accounts/{account_id}/transactions/{transaction_id}';
+};
+
+export type TransactionsDeleteErrors = {
+    /**
+     * Nobody is signed in.
+     */
+    401: unknown;
+    /**
+     * The sign-in gave no verified email address, or the role of the person in the account permits no write.
+     */
+    403: unknown;
+    /**
+     * The person has no account with this ID, or the account has no transaction with this ID.
+     */
+    404: unknown;
+    /**
+     * A different user has the email address of the sign-in.
+     */
+    409: unknown;
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type TransactionsDeleteError = TransactionsDeleteErrors[keyof TransactionsDeleteErrors];
+
+export type TransactionsDeleteResponses = {
+    /**
+     * Successful Response
+     */
+    204: void;
+};
+
+export type TransactionsDeleteResponse = TransactionsDeleteResponses[keyof TransactionsDeleteResponses];
+
+export type TransactionsGetData = {
+    body?: never;
+    path: {
+        /**
+         * Account Id
+         */
+        account_id: string;
+        /**
+         * Transaction Id
+         */
+        transaction_id: string;
+    };
+    query?: never;
+    url: '/api/v1/accounts/{account_id}/transactions/{transaction_id}';
+};
+
+export type TransactionsGetErrors = {
+    /**
+     * Nobody is signed in.
+     */
+    401: unknown;
+    /**
+     * The sign-in gave no verified email address.
+     */
+    403: unknown;
+    /**
+     * The person has no account with this ID, or the account has no transaction with this ID.
+     */
+    404: unknown;
+    /**
+     * A different user has the email address of the sign-in.
+     */
+    409: unknown;
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type TransactionsGetError = TransactionsGetErrors[keyof TransactionsGetErrors];
+
+export type TransactionsGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: TransactionPublic;
+};
+
+export type TransactionsGetResponse = TransactionsGetResponses[keyof TransactionsGetResponses];
+
+export type TransactionsUpdateData = {
+    body: TransactionUpdate;
+    path: {
+        /**
+         * Account Id
+         */
+        account_id: string;
+        /**
+         * Transaction Id
+         */
+        transaction_id: string;
+    };
+    query?: never;
+    url: '/api/v1/accounts/{account_id}/transactions/{transaction_id}';
+};
+
+export type TransactionsUpdateErrors = {
+    /**
+     * Nobody is signed in.
+     */
+    401: unknown;
+    /**
+     * The sign-in gave no verified email address, or the role of the person in the account permits no write.
+     */
+    403: unknown;
+    /**
+     * The person has no account with this ID, or the account has no transaction with this ID.
+     */
+    404: unknown;
+    /**
+     * A different user has the email address of the sign-in.
+     */
+    409: unknown;
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type TransactionsUpdateError = TransactionsUpdateErrors[keyof TransactionsUpdateErrors];
+
+export type TransactionsUpdateResponses = {
+    /**
+     * Successful Response
+     */
+    200: TransactionPublic;
+};
+
+export type TransactionsUpdateResponse = TransactionsUpdateResponses[keyof TransactionsUpdateResponses];

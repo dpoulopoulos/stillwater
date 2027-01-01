@@ -3,8 +3,8 @@
 import { type DefaultError, queryOptions, type UseMutationOptions } from '@tanstack/react-query';
 
 import { client } from '../client.gen';
-import { accountsAddMember, accountsCreate, accountsDelete, accountsGet, accountsListAll, accountsListMembers, accountsRemoveMember, accountsUpdate, accountsUpdateMember, categoriesCreate, categoriesDelete, categoriesListAll, categoriesUpdate, healthCheck, type Options, usersMe } from '../sdk.gen';
-import type { AccountsAddMemberData, AccountsAddMemberError, AccountsAddMemberResponse, AccountsCreateData, AccountsCreateError, AccountsCreateResponse, AccountsDeleteData, AccountsDeleteError, AccountsDeleteResponse, AccountsGetData, AccountsGetError, AccountsGetResponse, AccountsListAllData, AccountsListAllResponse, AccountsListMembersData, AccountsListMembersError, AccountsListMembersResponse, AccountsRemoveMemberData, AccountsRemoveMemberError, AccountsRemoveMemberResponse, AccountsUpdateData, AccountsUpdateError, AccountsUpdateMemberData, AccountsUpdateMemberError, AccountsUpdateMemberResponse, AccountsUpdateResponse, CategoriesCreateData, CategoriesCreateError, CategoriesCreateResponse, CategoriesDeleteData, CategoriesDeleteError, CategoriesDeleteResponse, CategoriesListAllData, CategoriesListAllError, CategoriesListAllResponse, CategoriesUpdateData, CategoriesUpdateError, CategoriesUpdateResponse, HealthCheckData, HealthCheckResponse, UsersMeData, UsersMeResponse } from '../types.gen';
+import { accountsAddMember, accountsCreate, accountsDelete, accountsGet, accountsListAll, accountsListMembers, accountsRemoveMember, accountsUpdate, accountsUpdateMember, categoriesCreate, categoriesDelete, categoriesListAll, categoriesUpdate, healthCheck, type Options, transactionsCreate, transactionsDelete, transactionsGet, transactionsUpdate, usersMe } from '../sdk.gen';
+import type { AccountsAddMemberData, AccountsAddMemberError, AccountsAddMemberResponse, AccountsCreateData, AccountsCreateError, AccountsCreateResponse, AccountsDeleteData, AccountsDeleteError, AccountsDeleteResponse, AccountsGetData, AccountsGetError, AccountsGetResponse, AccountsListAllData, AccountsListAllResponse, AccountsListMembersData, AccountsListMembersError, AccountsListMembersResponse, AccountsRemoveMemberData, AccountsRemoveMemberError, AccountsRemoveMemberResponse, AccountsUpdateData, AccountsUpdateError, AccountsUpdateMemberData, AccountsUpdateMemberError, AccountsUpdateMemberResponse, AccountsUpdateResponse, CategoriesCreateData, CategoriesCreateError, CategoriesCreateResponse, CategoriesDeleteData, CategoriesDeleteError, CategoriesDeleteResponse, CategoriesListAllData, CategoriesListAllError, CategoriesListAllResponse, CategoriesUpdateData, CategoriesUpdateError, CategoriesUpdateResponse, HealthCheckData, HealthCheckResponse, TransactionsCreateData, TransactionsCreateError, TransactionsCreateResponse, TransactionsDeleteData, TransactionsDeleteError, TransactionsDeleteResponse, TransactionsGetData, TransactionsGetError, TransactionsGetResponse, TransactionsUpdateData, TransactionsUpdateError, TransactionsUpdateResponse, UsersMeData, UsersMeResponse } from '../types.gen';
 
 export type QueryKey<TOptions extends Options> = [
     Pick<TOptions, 'baseUrl' | 'body' | 'headers' | 'path' | 'query'> & {
@@ -407,6 +407,126 @@ export const categoriesUpdateMutation = (options?: Partial<Options<CategoriesUpd
     const mutationOptions: UseMutationOptions<CategoriesUpdateResponse, CategoriesUpdateError, Options<CategoriesUpdateData>> = {
         mutationFn: async (fnOptions) => {
             const { data } = await categoriesUpdate({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * Create
+ *
+ * Record an expense or an income in an account. An owner and a writer can do this.
+ *
+ * `amount` is a count of minor units, for example cents, in the currency of the account. It is an
+ * integer that is more than zero, with no sign: `kind` gives the direction of the money. `date` is
+ * the day of the transaction, for example `2027-01-15`.
+ *
+ * `description` and `category_id` are optional. The category must be one of the categories of the
+ * signed-in person, and its kind must be the kind of the transaction.
+ *
+ * The answer is 422 for a wrong value: an amount of zero, a negative amount, an amount with
+ * decimals, or a kind that is not `expense` or `income`. A transfer is not possible in this route.
+ * The answer is also 422 when the person has no category with the ID of the body, and when the
+ * category has a different kind.
+ *
+ * The answer is 404 when the account does not exist, and also when the person is not a member of it.
+ * The answer is 403 when the person is a reader of the account.
+ */
+export const transactionsCreateMutation = (options?: Partial<Options<TransactionsCreateData>>): UseMutationOptions<TransactionsCreateResponse, TransactionsCreateError, Options<TransactionsCreateData>> => {
+    const mutationOptions: UseMutationOptions<TransactionsCreateResponse, TransactionsCreateError, Options<TransactionsCreateData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await transactionsCreate({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * Delete
+ *
+ * Remove a transaction from an account.
+ *
+ * An owner and a writer can do this, also for a transaction that a different member recorded.
+ *
+ * The answer is 404 when the account does not exist, and also when the person is not a member of it.
+ * The answer is 403 when the person is a reader of the account. The answer is 404, with a different
+ * message, when the account has no transaction with this ID.
+ */
+export const transactionsDeleteMutation = (options?: Partial<Options<TransactionsDeleteData>>): UseMutationOptions<TransactionsDeleteResponse, TransactionsDeleteError, Options<TransactionsDeleteData>> => {
+    const mutationOptions: UseMutationOptions<TransactionsDeleteResponse, TransactionsDeleteError, Options<TransactionsDeleteData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await transactionsDelete({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+export const transactionsGetQueryKey = (options: Options<TransactionsGetData>) => createQueryKey('transactionsGet', options);
+
+/**
+ * Get
+ *
+ * Return one transaction of an account. Each member of the account can read it.
+ *
+ * `currency` is the currency of the account. `category` has the name of the category and the name of
+ * its parent. Each member sees them, also when the category belongs to a different member.
+ * `created_by` is the ID of the user who recorded the transaction.
+ *
+ * The answer is 404 when the account does not exist, and also when the person is not a member of it.
+ * The answer is 404, with a different message, when the account has no transaction with this ID.
+ */
+export const transactionsGetOptions = (options: Options<TransactionsGetData>) => queryOptions<TransactionsGetResponse, TransactionsGetError, TransactionsGetResponse, ReturnType<typeof transactionsGetQueryKey>>({
+    queryFn: async ({ queryKey, signal }) => {
+        const { data } = await transactionsGet({
+            ...options,
+            ...queryKey[0],
+            signal,
+            throwOnError: true
+        });
+        return data;
+    },
+    queryKey: transactionsGetQueryKey(options)
+});
+
+/**
+ * Update
+ *
+ * Change the amount, the date, the description or the category of a transaction.
+ *
+ * An owner and a writer can do this, also for a transaction that a different member recorded. A
+ * field that the body does not have stays as it is. Null removes the description or the category.
+ * The rules for the values are the same as for a new transaction, and the answer is 422 for a wrong value.
+ *
+ * The kind and the account cannot change. The answer is 422 when the body has `kind`, `account_id`,
+ * or a different field that is not one of the four.
+ *
+ * A new category must be one of the categories of the signed-in person, with the kind of the
+ * transaction. The category of a transaction that a different member recorded belongs to that
+ * member. The person can keep it, remove it with null, or set one of their own.
+ *
+ * The answer is 404 when the account does not exist, and also when the person is not a member of it.
+ * The answer is 403 when the person is a reader of the account. The answer is 404, with a different
+ * message, when the account has no transaction with this ID.
+ */
+export const transactionsUpdateMutation = (options?: Partial<Options<TransactionsUpdateData>>): UseMutationOptions<TransactionsUpdateResponse, TransactionsUpdateError, Options<TransactionsUpdateData>> => {
+    const mutationOptions: UseMutationOptions<TransactionsUpdateResponse, TransactionsUpdateError, Options<TransactionsUpdateData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await transactionsUpdate({
                 ...options,
                 ...fnOptions,
                 throwOnError: true
