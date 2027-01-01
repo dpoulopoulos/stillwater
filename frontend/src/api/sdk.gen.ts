@@ -2,7 +2,7 @@
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { AccountsAddMemberData, AccountsAddMemberErrors, AccountsAddMemberResponses, AccountsCreateData, AccountsCreateErrors, AccountsCreateResponses, AccountsDeleteData, AccountsDeleteErrors, AccountsDeleteResponses, AccountsGetData, AccountsGetErrors, AccountsGetResponses, AccountsListAllData, AccountsListAllErrors, AccountsListAllResponses, AccountsListMembersData, AccountsListMembersErrors, AccountsListMembersResponses, AccountsRemoveMemberData, AccountsRemoveMemberErrors, AccountsRemoveMemberResponses, AccountsUpdateData, AccountsUpdateErrors, AccountsUpdateMemberData, AccountsUpdateMemberErrors, AccountsUpdateMemberResponses, AccountsUpdateResponses, CategoriesCreateData, CategoriesCreateErrors, CategoriesCreateResponses, CategoriesDeleteData, CategoriesDeleteErrors, CategoriesDeleteResponses, CategoriesListAllData, CategoriesListAllErrors, CategoriesListAllResponses, CategoriesUpdateData, CategoriesUpdateErrors, CategoriesUpdateResponses, HealthCheckData, HealthCheckResponses, UsersMeData, UsersMeErrors, UsersMeResponses } from './types.gen';
+import type { AccountsAddMemberData, AccountsAddMemberErrors, AccountsAddMemberResponses, AccountsCreateData, AccountsCreateErrors, AccountsCreateResponses, AccountsDeleteData, AccountsDeleteErrors, AccountsDeleteResponses, AccountsGetData, AccountsGetErrors, AccountsGetResponses, AccountsListAllData, AccountsListAllErrors, AccountsListAllResponses, AccountsListMembersData, AccountsListMembersErrors, AccountsListMembersResponses, AccountsRemoveMemberData, AccountsRemoveMemberErrors, AccountsRemoveMemberResponses, AccountsUpdateData, AccountsUpdateErrors, AccountsUpdateMemberData, AccountsUpdateMemberErrors, AccountsUpdateMemberResponses, AccountsUpdateResponses, CategoriesCreateData, CategoriesCreateErrors, CategoriesCreateResponses, CategoriesDeleteData, CategoriesDeleteErrors, CategoriesDeleteResponses, CategoriesListAllData, CategoriesListAllErrors, CategoriesListAllResponses, CategoriesUpdateData, CategoriesUpdateErrors, CategoriesUpdateResponses, HealthCheckData, HealthCheckResponses, TransactionsCreateData, TransactionsCreateErrors, TransactionsCreateResponses, TransactionsDeleteData, TransactionsDeleteErrors, TransactionsDeleteResponses, TransactionsGetData, TransactionsGetErrors, TransactionsGetResponses, TransactionsUpdateData, TransactionsUpdateErrors, TransactionsUpdateResponses, UsersMeData, UsersMeErrors, UsersMeResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -245,6 +245,91 @@ export const categoriesDelete = <ThrowOnError extends boolean = false>(options: 
  */
 export const categoriesUpdate = <ThrowOnError extends boolean = false>(options: Options<CategoriesUpdateData, ThrowOnError>): RequestResult<CategoriesUpdateResponses, CategoriesUpdateErrors, ThrowOnError> => (options.client ?? client).patch<CategoriesUpdateResponses, CategoriesUpdateErrors, ThrowOnError>({
     url: '/api/v1/categories/{category_id}',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Create
+ *
+ * Record an expense or an income in an account. An owner and a writer can do this.
+ *
+ * `amount` is a count of minor units, for example cents, in the currency of the account. It is an
+ * integer that is more than zero, with no sign: `kind` gives the direction of the money. `date` is
+ * the day of the transaction, for example `2027-01-15`.
+ *
+ * `description` and `category_id` are optional. The category must be one of the categories of the
+ * signed-in person, and its kind must be the kind of the transaction.
+ *
+ * The answer is 422 for a wrong value: an amount of zero, a negative amount, an amount with
+ * decimals, or a kind that is not `expense` or `income`. A transfer is not possible in this route.
+ * The answer is also 422 when the person has no category with the ID of the body, and when the
+ * category has a different kind.
+ *
+ * The answer is 404 when the account does not exist, and also when the person is not a member of it.
+ * The answer is 403 when the person is a reader of the account.
+ */
+export const transactionsCreate = <ThrowOnError extends boolean = false>(options: Options<TransactionsCreateData, ThrowOnError>): RequestResult<TransactionsCreateResponses, TransactionsCreateErrors, ThrowOnError> => (options.client ?? client).post<TransactionsCreateResponses, TransactionsCreateErrors, ThrowOnError>({
+    url: '/api/v1/accounts/{account_id}/transactions',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Delete
+ *
+ * Remove a transaction from an account.
+ *
+ * An owner and a writer can do this, also for a transaction that a different member recorded.
+ *
+ * The answer is 404 when the account does not exist, and also when the person is not a member of it.
+ * The answer is 403 when the person is a reader of the account. The answer is 404, with a different
+ * message, when the account has no transaction with this ID.
+ */
+export const transactionsDelete = <ThrowOnError extends boolean = false>(options: Options<TransactionsDeleteData, ThrowOnError>): RequestResult<TransactionsDeleteResponses, TransactionsDeleteErrors, ThrowOnError> => (options.client ?? client).delete<TransactionsDeleteResponses, TransactionsDeleteErrors, ThrowOnError>({ url: '/api/v1/accounts/{account_id}/transactions/{transaction_id}', ...options });
+
+/**
+ * Get
+ *
+ * Return one transaction of an account. Each member of the account can read it.
+ *
+ * `currency` is the currency of the account. `category` has the name of the category and the name of
+ * its parent. Each member sees them, also when the category belongs to a different member.
+ * `created_by` is the ID of the user who recorded the transaction.
+ *
+ * The answer is 404 when the account does not exist, and also when the person is not a member of it.
+ * The answer is 404, with a different message, when the account has no transaction with this ID.
+ */
+export const transactionsGet = <ThrowOnError extends boolean = false>(options: Options<TransactionsGetData, ThrowOnError>): RequestResult<TransactionsGetResponses, TransactionsGetErrors, ThrowOnError> => (options.client ?? client).get<TransactionsGetResponses, TransactionsGetErrors, ThrowOnError>({ url: '/api/v1/accounts/{account_id}/transactions/{transaction_id}', ...options });
+
+/**
+ * Update
+ *
+ * Change the amount, the date, the description or the category of a transaction.
+ *
+ * An owner and a writer can do this, also for a transaction that a different member recorded. A
+ * field that the body does not have stays as it is. Null removes the description or the category.
+ * The rules for the values are the same as for a new transaction, and the answer is 422 for a wrong value.
+ *
+ * The kind and the account cannot change. The answer is 422 when the body has `kind`, `account_id`,
+ * or a different field that is not one of the four.
+ *
+ * A new category must be one of the categories of the signed-in person, with the kind of the
+ * transaction. The category of a transaction that a different member recorded belongs to that
+ * member. The person can keep it, remove it with null, or set one of their own.
+ *
+ * The answer is 404 when the account does not exist, and also when the person is not a member of it.
+ * The answer is 403 when the person is a reader of the account. The answer is 404, with a different
+ * message, when the account has no transaction with this ID.
+ */
+export const transactionsUpdate = <ThrowOnError extends boolean = false>(options: Options<TransactionsUpdateData, ThrowOnError>): RequestResult<TransactionsUpdateResponses, TransactionsUpdateErrors, ThrowOnError> => (options.client ?? client).patch<TransactionsUpdateResponses, TransactionsUpdateErrors, ThrowOnError>({
+    url: '/api/v1/accounts/{account_id}/transactions/{transaction_id}',
     ...options,
     headers: {
         'Content-Type': 'application/json',

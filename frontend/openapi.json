@@ -799,6 +799,269 @@
           }
         }
       }
+    },
+    "/api/v1/accounts/{account_id}/transactions": {
+      "post": {
+        "tags": [
+          "transactions"
+        ],
+        "summary": "Create",
+        "description": "Record an expense or an income in an account. An owner and a writer can do this.\n\n`amount` is a count of minor units, for example cents, in the currency of the account. It is an\ninteger that is more than zero, with no sign: `kind` gives the direction of the money. `date` is\nthe day of the transaction, for example `2027-01-15`.\n\n`description` and `category_id` are optional. The category must be one of the categories of the\nsigned-in person, and its kind must be the kind of the transaction.\n\nThe answer is 422 for a wrong value: an amount of zero, a negative amount, an amount with\ndecimals, or a kind that is not `expense` or `income`. A transfer is not possible in this route.\nThe answer is also 422 when the person has no category with the ID of the body, and when the\ncategory has a different kind.\n\nThe answer is 404 when the account does not exist, and also when the person is not a member of it.\nThe answer is 403 when the person is a reader of the account.",
+        "operationId": "transactions-create",
+        "parameters": [
+          {
+            "name": "account_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Account Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TransactionCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransactionPublic"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Nobody is signed in."
+          },
+          "403": {
+            "description": "The sign-in gave no verified email address, or the role of the person in the account permits no write."
+          },
+          "404": {
+            "description": "The person has no account with this ID."
+          },
+          "409": {
+            "description": "A different user has the email address of the sign-in."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/accounts/{account_id}/transactions/{transaction_id}": {
+      "get": {
+        "tags": [
+          "transactions"
+        ],
+        "summary": "Get",
+        "description": "Return one transaction of an account. Each member of the account can read it.\n\n`currency` is the currency of the account. `category` has the name of the category and the name of\nits parent. Each member sees them, also when the category belongs to a different member.\n`created_by` is the ID of the user who recorded the transaction.\n\nThe answer is 404 when the account does not exist, and also when the person is not a member of it.\nThe answer is 404, with a different message, when the account has no transaction with this ID.",
+        "operationId": "transactions-get",
+        "parameters": [
+          {
+            "name": "account_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Account Id"
+            }
+          },
+          {
+            "name": "transaction_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Transaction Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransactionPublic"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Nobody is signed in."
+          },
+          "403": {
+            "description": "The sign-in gave no verified email address."
+          },
+          "404": {
+            "description": "The person has no account with this ID, or the account has no transaction with this ID."
+          },
+          "409": {
+            "description": "A different user has the email address of the sign-in."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "transactions"
+        ],
+        "summary": "Update",
+        "description": "Change the amount, the date, the description or the category of a transaction.\n\nAn owner and a writer can do this, also for a transaction that a different member recorded. A\nfield that the body does not have stays as it is. Null removes the description or the category.\nThe rules for the values are the same as for a new transaction, and the answer is 422 for a wrong value.\n\nThe kind and the account cannot change. The answer is 422 when the body has `kind`, `account_id`,\nor a different field that is not one of the four.\n\nA new category must be one of the categories of the signed-in person, with the kind of the\ntransaction. The category of a transaction that a different member recorded belongs to that\nmember. The person can keep it, remove it with null, or set one of their own.\n\nThe answer is 404 when the account does not exist, and also when the person is not a member of it.\nThe answer is 403 when the person is a reader of the account. The answer is 404, with a different\nmessage, when the account has no transaction with this ID.",
+        "operationId": "transactions-update",
+        "parameters": [
+          {
+            "name": "account_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Account Id"
+            }
+          },
+          {
+            "name": "transaction_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Transaction Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TransactionUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransactionPublic"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Nobody is signed in."
+          },
+          "403": {
+            "description": "The sign-in gave no verified email address, or the role of the person in the account permits no write."
+          },
+          "404": {
+            "description": "The person has no account with this ID, or the account has no transaction with this ID."
+          },
+          "409": {
+            "description": "A different user has the email address of the sign-in."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "transactions"
+        ],
+        "summary": "Delete",
+        "description": "Remove a transaction from an account.\n\nAn owner and a writer can do this, also for a transaction that a different member recorded.\n\nThe answer is 404 when the account does not exist, and also when the person is not a member of it.\nThe answer is 403 when the person is a reader of the account. The answer is 404, with a different\nmessage, when the account has no transaction with this ID.",
+        "operationId": "transactions-delete",
+        "parameters": [
+          {
+            "name": "account_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Account Id"
+            }
+          },
+          {
+            "name": "transaction_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Transaction Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Nobody is signed in."
+          },
+          "403": {
+            "description": "The sign-in gave no verified email address, or the role of the person in the account permits no write."
+          },
+          "404": {
+            "description": "The person has no account with this ID, or the account has no transaction with this ID."
+          },
+          "409": {
+            "description": "A different user has the email address of the sign-in."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -1180,6 +1443,231 @@
         ],
         "title": "TopCategoryPublic",
         "description": "A top category with its children, as the list of the categories gives it."
+      },
+      "TransactionCategoryPublic": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "parent_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "parent_name"
+        ],
+        "title": "TransactionCategoryPublic",
+        "description": "What a member of an account learns about the category of a transaction.\n\nThe category can belong to a different member, so this has no more than the two names."
+      },
+      "TransactionCreate": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "expense",
+              "income"
+            ],
+            "title": "Kind"
+          },
+          "amount": {
+            "type": "integer",
+            "maximum": 9.223372036854776e+18,
+            "exclusiveMinimum": 0.0,
+            "title": "Amount"
+          },
+          "date": {
+            "type": "string",
+            "format": "date",
+            "title": "Date"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "category_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "amount",
+          "date"
+        ],
+        "title": "TransactionCreate",
+        "description": "What a client sends to record an expense or an income. Values that break a rule do not make this object."
+      },
+      "TransactionKind": {
+        "type": "string",
+        "enum": [
+          "expense",
+          "income",
+          "transfer"
+        ],
+        "title": "TransactionKind"
+      },
+      "TransactionPublic": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "account_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Account Id"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/TransactionKind"
+          },
+          "amount": {
+            "type": "integer",
+            "title": "Amount"
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          },
+          "date": {
+            "type": "string",
+            "format": "date",
+            "title": "Date"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "category": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TransactionCategoryPublic"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "created_by": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Created By"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "account_id",
+          "kind",
+          "amount",
+          "currency",
+          "date",
+          "description",
+          "category",
+          "created_by",
+          "created_at"
+        ],
+        "title": "TransactionPublic",
+        "description": "What a client learns about one transaction."
+      },
+      "TransactionUpdate": {
+        "properties": {
+          "amount": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 9.223372036854776e+18,
+                "exclusiveMinimum": 0.0
+              }
+            ],
+            "title": "Amount"
+          },
+          "date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              }
+            ],
+            "title": "Date"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "category_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "TransactionUpdate",
+        "description": "What a client sends to change a transaction. A field that the client does not send stays as it is.\n\nNull removes the description or the category. The rules for the values are the same as for a new transaction."
       },
       "UserPublic": {
         "properties": {
