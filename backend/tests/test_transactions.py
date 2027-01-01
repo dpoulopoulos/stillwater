@@ -25,6 +25,7 @@ WRONG_KIND = {
     )
 }
 NULL_REFUSED = "A transaction always has this value. To keep the value, do not send the field."
+ONLY_A_TRANSFER = {"detail": "Only a transfer has a counter amount."}
 
 
 def problems_of(response: httpx2.Response) -> list[tuple[list[str], str]]:
@@ -446,6 +447,9 @@ def test_patch_with_null_removes_the_description_and_the_category(
         ("description", "a" * 201, "String should have at most 200 characters"),
         ("kind", "income", "Extra inputs are not permitted"),
         ("account_id", str(uuid.uuid4()), "Extra inputs are not permitted"),
+        ("counter_account_id", str(uuid.uuid4()), "Extra inputs are not permitted"),
+        ("counter_amount", 0, "Input should be greater than 0"),
+        ("counter_amount", 10.5, "Input should be a valid integer"),
         ("created_by", str(uuid.uuid4()), "Extra inputs are not permitted"),
         ("currency", "USD", "Extra inputs are not permitted"),
     ],
@@ -483,6 +487,21 @@ def test_patch_answers_422_for_a_category_of_a_different_kind_and_for_one_that_d
     assert (wrong_kind.status_code, wrong_kind.json()) == (422, WRONG_KIND)
     assert (not_there.status_code, not_there.json()) == (422, NOT_OWN_CATEGORY)
     assert browser.get(f"{transactions}/{lunch['id']}").json() == lunch
+
+
+def test_patch_answers_422_for_a_counter_amount_of_an_expense_and_accepts_null(
+    browser: TestClient, sign_in: Callable[[], httpx2.Response]
+) -> None:
+    sign_in()
+    transactions = make_account(browser)
+    lunch = browser.post(transactions, json=LUNCH).json()
+
+    with_a_value = browser.patch(f"{transactions}/{lunch['id']}", json={"amount": 990, "counter_amount": 1070})
+    # A form sends each field, also the ones that a transaction of this kind does not have.
+    with_null = browser.patch(f"{transactions}/{lunch['id']}", json={"amount": 880, "counter_amount": None})
+
+    assert (with_a_value.status_code, with_a_value.json()) == (422, ONLY_A_TRANSFER)
+    assert (with_null.status_code, with_null.json()) == (200, lunch | {"amount": 880})
 
 
 def test_a_writer_changes_a_transaction_of_a_different_member_and_keeps_its_category(

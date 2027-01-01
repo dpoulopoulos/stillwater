@@ -1,5 +1,7 @@
 import uuid
+from collections.abc import Mapping
 from dataclasses import dataclass
+from typing import Any
 
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session
@@ -7,8 +9,12 @@ from sqlmodel import Session
 from app.exceptions import (
     TransactionCategoryKindMismatchError,
     TransactionCategoryNotOwnError,
+    TransactionCounterAmountError,
     TransactionNotFoundError,
     TransferAccountForbiddenError,
+    TransferCategoryError,
+    TransferCounterAmountNotAllowedError,
+    TransferCounterAmountRequiredError,
 )
 from app.models.account import Account, AccountRole
 from app.models.transaction import (
@@ -122,12 +128,14 @@ class TransactionService:
         """Change the amount, the date, the description or the category of a transaction.
 
         A value that the change does not have stays as it is. The kind, the account and the person who
-        recorded the transaction never change.
+        recorded the transaction never change. The counter account of a transfer never changes too.
 
         A member with the right to write can change a transaction that a different member recorded. Its
         category then belongs to that member. The person can keep it, remove it, or set one of their own.
 
-        A change of a transfer needs the right to write in its two accounts.
+        A change of a transfer needs the right to write in its two accounts. A transfer has no
+        category. It has a counter amount when its two accounts have different currencies, and only
+        then. An expense and an income never have a counter amount.
 
         Raises:
             AccountNotFoundError: If the account does not exist, or if the person is not a member of it.
@@ -136,12 +144,19 @@ class TransactionService:
             TransferAccountForbiddenError: If the person cannot write in the second account of a transfer.
             TransactionCategoryNotOwnError: If the person has no category with the ID of the new category.
             TransactionCategoryKindMismatchError: If the kind of the new category is not the kind of the transaction.
+            TransferCategoryError: If the change gives a category to a transfer.
+            TransferCounterAmountRequiredError: If the change removes the counter amount of a transfer
+                between two currencies.
+            TransferCounterAmountNotAllowedError: If the change gives a counter amount to a transfer
+                in one currency.
+            TransactionCounterAmountError: If the change gives a counter amount to an expense or an income.
         """
         transaction, accounts = self._get_for_action(user, account_id, transaction_id, AccountAction.WRITE)
         # The rollback below removes the values of the row from the memory, so read the ID first.
         user_id = user.id
         # Null removes a value, so it is different from a field that the client did not give.
         values = transaction_update.model_dump(exclude_unset=True)
+        self._refuse_a_value_of_a_different_kind(accounts, values)
         new_category_id: uuid.UUID | None = values.get("category_id")
         if new_category_id == transaction.category_id:
             # The transaction keeps its category, so there is no new one to check. The category can
@@ -225,6 +240,48 @@ class TransactionService:
     def _permits(role: AccountRole | None, action: AccountAction) -> bool:
         """Tell if a person with this role in an account can do the action. `None` is the role of no member."""
         return role is not None and role_can(role, action)
+
+    def _refuse_a_value_of_a_different_kind(self, accounts: _Accounts, values: Mapping[str, Any]) -> None:
+        """Refuse a change with a value that a transaction of this kind cannot have.
+
+        Give the accounts of the transaction, and the values of the change. Null is not a value: a
+        form can send null for each field that the transaction does not have.
+
+        Raises:
+            TransferCategoryError: If the change gives a category to a transfer.
+            TransferCounterAmountRequiredError: If the change removes the counter amount of a transfer
+                between two currencies.
+            TransferCounterAmountNotAllowedError: If the change gives a counter amount to a transfer
+                in one currency.
+            TransactionCounterAmountError: If the change gives a counter amount to an expense or an income.
+        """
+        if accounts.counter is None:
+            # An expense or an income.
+            if values.get("counter_amount") is not None:
+                raise TransactionCounterAmountError()
+            return
+        if values.get("category_id") is not None:
+            raise TransferCategoryError()
+        if "counter_amount" in values:
+            self._refuse_a_wrong_counter_amount(accounts.own, accounts.counter, values["counter_amount"])
+
+    @staticmethod
+    def _refuse_a_wrong_counter_amount(own: Account, counter: Account, counter_amount: int | None) -> None:
+        """Refuse a counter amount that a transfer between these two accounts cannot have.
+
+        The counter amount is the amount that the counter account receives, in its own currency. With
+        one currency it is the amount that leaves, so the transfer has no second amount. With two
+        currencies the app cannot calculate it, so the person gives it.
+
+        Raises:
+            TransferCounterAmountNotAllowedError: If the accounts have one currency, and there is a counter amount.
+            TransferCounterAmountRequiredError: If the accounts have two currencies, and there is no counter amount.
+        """
+        same_currency = own.currency == counter.currency
+        if same_currency and counter_amount is not None:
+            raise TransferCounterAmountNotAllowedError()
+        if not same_currency and counter_amount is None:
+            raise TransferCounterAmountRequiredError()
 
     def _refuse_a_wrong_category(self, user_id: uuid.UUID, category_id: uuid.UUID, kind: TransactionKind) -> None:
         """Refuse a category that a transaction of this kind, from this person, cannot get.

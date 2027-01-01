@@ -136,11 +136,12 @@ def test_a_change_of_a_transaction_has_only_the_fields_that_the_client_gave() ->
     assert TransactionUpdate.model_validate({"amount": 990}).model_dump(exclude_unset=True) == {"amount": 990}
 
 
-def test_a_change_of_a_transaction_can_have_each_of_its_four_fields() -> None:
+def test_a_change_of_a_transaction_can_have_each_of_its_five_fields() -> None:
     category_id = uuid.uuid4()
 
     change = TransactionUpdate.model_validate_json(
-        f'{{"amount": 990, "date": "2027-01-16", "description": " Dinner ", "category_id": "{category_id}"}}'
+        f'{{"amount": 990, "date": "2027-01-16", "description": " Dinner ", "category_id": "{category_id}",'
+        ' "counter_amount": 1070}'
     )
 
     assert change.model_dump(exclude_unset=True) == {
@@ -148,11 +149,12 @@ def test_a_change_of_a_transaction_can_have_each_of_its_four_fields() -> None:
         "date": datetime.date(2027, 1, 16),
         "description": "Dinner",
         "category_id": category_id,
+        "counter_amount": 1070,
     }
 
 
-@pytest.mark.parametrize("field", ["description", "category_id"])
-def test_a_change_with_null_removes_the_description_or_the_category(field: str) -> None:
+@pytest.mark.parametrize("field", ["description", "category_id", "counter_amount"])
+def test_a_change_with_null_removes_the_description_the_category_or_the_counter_amount(field: str) -> None:
     # The field is in the values of the change, so it is different from a field that the client did not give.
     assert TransactionUpdate.model_validate({field: None}).model_dump(exclude_unset=True) == {field: None}
 
@@ -176,6 +178,12 @@ def test_a_change_with_null_for_the_amount_or_the_date_is_refused(field: str) ->
         ("amount", MAX_AMOUNT + 1, f"Input should be less than or equal to {MAX_AMOUNT}"),
         ("description", "", "String should have at least 1 character"),
         ("description", "a" * 201, "String should have at most 200 characters"),
+        # A counter amount is an amount, so it has the rules of the amount.
+        ("counter_amount", 0, "Input should be greater than 0"),
+        ("counter_amount", -5, "Input should be greater than 0"),
+        ("counter_amount", 12.5, "Input should be a valid integer"),
+        ("counter_amount", "1070", "Input should be a valid integer"),
+        ("counter_amount", MAX_AMOUNT + 1, f"Input should be less than or equal to {MAX_AMOUNT}"),
     ],
 )
 def test_a_new_value_has_the_same_rules_as_the_value_of_a_new_transaction(
@@ -197,7 +205,7 @@ def test_a_new_date_has_the_same_rules_as_the_date_of_a_new_transaction() -> Non
 @pytest.mark.parametrize(
     "field", ["kind", "account_id", "currency", "created_by", "created_at", "id", "counter_account_id", "category"]
 )
-def test_a_change_of_a_transaction_can_change_only_its_four_fields(field: str) -> None:
+def test_a_change_of_a_transaction_can_change_only_its_five_fields(field: str) -> None:
     with pytest.raises(ValidationError) as refusal:
         TransactionUpdate.model_validate({"amount": 990, field: "a value"})
 
@@ -208,4 +216,10 @@ def test_the_schema_of_a_change_shows_null_only_for_the_fields_that_accept_it() 
     fields = TransactionUpdate.model_json_schema()["properties"]
 
     accepts_null = {name: {"type": "null"} in field["anyOf"] for name, field in fields.items()}
-    assert accepts_null == {"amount": False, "date": False, "description": True, "category_id": True}
+    assert accepts_null == {
+        "amount": False,
+        "date": False,
+        "description": True,
+        "category_id": True,
+        "counter_amount": True,
+    }

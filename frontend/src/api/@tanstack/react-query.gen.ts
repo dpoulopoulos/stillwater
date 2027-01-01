@@ -524,15 +524,20 @@ export const transactionsGetOptions = (options: Options<TransactionsGetData>) =>
  * field that the body does not have stays as it is. Null removes the description or the category.
  * The rules for the values are the same as for a new transaction, and the answer is 422 for a wrong value.
  *
- * The kind and the account cannot change. The answer is 422 when the body has `kind`, `account_id`,
- * or a different field that is not one of the four.
+ * The kind and the account cannot change, and the counter account of a transfer cannot change. The
+ * answer is 422 when the body has `kind`, `account_id`, `counter_account_id`, or a different field
+ * that is not one of the five.
  *
  * A new category must be one of the categories of the signed-in person, with the kind of the
  * transaction. The category of a transaction that a different member recorded belongs to that
  * member. The person can keep it, remove it with null, or set one of their own.
  *
  * The path of a transfer can have each of its two accounts. A change of a transfer needs the right
- * to write in the two.
+ * to write in the two. `counter_amount` is the amount that the counter account receives, in minor
+ * units of its own currency. A transfer between two currencies always has one, so null is refused.
+ * A transfer in one currency never has one. A transfer has no category. An expense and an income
+ * have no counter amount. The answer is 422 for a value that the transaction cannot have. Null is
+ * accepted for a value that the transaction does not have.
  *
  * The answer is 404 when the account does not exist, and also when the person is not a member of it.
  * The answer is 403 when the person is a reader of the account, and when the person cannot write in
