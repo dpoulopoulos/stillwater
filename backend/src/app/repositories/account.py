@@ -1,6 +1,6 @@
 import uuid
 
-from sqlalchemy import func
+from sqlalchemy import and_, func
 from sqlmodel import Session, col, select
 
 from app.models.account import Account, AccountMember, AccountRole
@@ -29,6 +29,32 @@ class AccountRepository(BaseRepository[Account]):
         account, role = found
         # The database gives the role as plain text.
         return account, AccountRole(role)
+
+    def get_by_id_with_role(
+        self, account_id: uuid.UUID, user_id: uuid.UUID
+    ) -> tuple[Account, AccountRole | None] | None:
+        """Give the account with the role of the person. The role is `None` when the person is not a member of it.
+
+        The answer is `None` only when there is no account with this ID. So the caller learns that an
+        account exists, also when the person cannot see it. Use it only for an account that the app
+        already connects to the person, for example the second account of a transfer. For an account
+        that a client gives, use `get_by_id_and_user`.
+        """
+        statement = (
+            select(Account, AccountMember.role)
+            # An outer join keeps the account when the person has no member row.
+            .outerjoin(
+                AccountMember,
+                and_(col(AccountMember.account_id) == col(Account.id), col(AccountMember.user_id) == user_id),
+            )
+            .where(Account.id == account_id)
+        )
+        found = self.session.exec(statement).first()
+        if found is None:
+            return None
+        account, role = found
+        # The database gives the role as plain text.
+        return account, None if role is None else AccountRole(role)
 
     def list_by_user(self, user_id: uuid.UUID) -> list[tuple[Account, AccountRole]]:
         """Give each account where the person is a member, with the role of the person. Sort them by name."""
