@@ -118,6 +118,65 @@ export type AccountUpdate = {
 };
 
 /**
+ * CategoryCreate
+ *
+ * What a client sends to make a category. Values that break a rule do not make this object.
+ */
+export type CategoryCreate = {
+    /**
+     * Name
+     */
+    name: string;
+    kind: CategoryKind;
+    /**
+     * Parent Id
+     */
+    parent_id?: string | null;
+};
+
+/**
+ * CategoryKind
+ */
+export type CategoryKind = 'expense' | 'income';
+
+/**
+ * CategoryPublic
+ *
+ * What a client learns about one category.
+ */
+export type CategoryPublic = {
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Name
+     */
+    name: string;
+    kind: CategoryKind;
+    /**
+     * Parent Id
+     */
+    parent_id: string | null;
+    /**
+     * Created At
+     */
+    created_at: string;
+};
+
+/**
+ * CategoryUpdate
+ *
+ * What a client sends to change a category. Only the name can change.
+ */
+export type CategoryUpdate = {
+    /**
+     * Name
+     */
+    name: string;
+};
+
+/**
  * HTTPValidationError
  */
 export type HttpValidationError = {
@@ -125,6 +184,35 @@ export type HttpValidationError = {
      * Detail
      */
     detail?: Array<ValidationError>;
+};
+
+/**
+ * TopCategoryPublic
+ *
+ * A top category with its children, as the list of the categories gives it.
+ */
+export type TopCategoryPublic = {
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Name
+     */
+    name: string;
+    kind: CategoryKind;
+    /**
+     * Parent Id
+     */
+    parent_id: string | null;
+    /**
+     * Created At
+     */
+    created_at: string;
+    /**
+     * Children
+     */
+    children: Array<CategoryPublic>;
 };
 
 /**
@@ -629,3 +717,182 @@ export type AccountsUpdateMemberResponses = {
 };
 
 export type AccountsUpdateMemberResponse = AccountsUpdateMemberResponses[keyof AccountsUpdateMemberResponses];
+
+export type CategoriesListAllData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Kind
+         *
+         * Give only the categories of this kind.
+         */
+        kind?: CategoryKind | null;
+    };
+    url: '/api/v1/categories';
+};
+
+export type CategoriesListAllErrors = {
+    /**
+     * Nobody is signed in.
+     */
+    401: unknown;
+    /**
+     * The sign-in gave no verified email address.
+     */
+    403: unknown;
+    /**
+     * A different user has the email address of the sign-in.
+     */
+    409: unknown;
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type CategoriesListAllError = CategoriesListAllErrors[keyof CategoriesListAllErrors];
+
+export type CategoriesListAllResponses = {
+    /**
+     * Response Categories-List All
+     *
+     * Successful Response
+     */
+    200: Array<TopCategoryPublic>;
+};
+
+export type CategoriesListAllResponse = CategoriesListAllResponses[keyof CategoriesListAllResponses];
+
+export type CategoriesCreateData = {
+    body: CategoryCreate;
+    path?: never;
+    query?: never;
+    url: '/api/v1/categories';
+};
+
+export type CategoriesCreateErrors = {
+    /**
+     * Nobody is signed in.
+     */
+    401: unknown;
+    /**
+     * The sign-in gave no verified email address.
+     */
+    403: unknown;
+    /**
+     * The person has no category with the ID of the parent.
+     */
+    404: unknown;
+    /**
+     * A different user has the email address of the sign-in, or a category with the same parent already has the name.
+     */
+    409: unknown;
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type CategoriesCreateError = CategoriesCreateErrors[keyof CategoriesCreateErrors];
+
+export type CategoriesCreateResponses = {
+    /**
+     * Successful Response
+     */
+    201: CategoryPublic;
+};
+
+export type CategoriesCreateResponse = CategoriesCreateResponses[keyof CategoriesCreateResponses];
+
+export type CategoriesDeleteData = {
+    body?: never;
+    path: {
+        /**
+         * Category Id
+         */
+        category_id: string;
+    };
+    query?: never;
+    url: '/api/v1/categories/{category_id}';
+};
+
+export type CategoriesDeleteErrors = {
+    /**
+     * Nobody is signed in.
+     */
+    401: unknown;
+    /**
+     * The sign-in gave no verified email address.
+     */
+    403: unknown;
+    /**
+     * The person has no category with this ID.
+     */
+    404: unknown;
+    /**
+     * A different user has the email address of the sign-in, or the category has children.
+     */
+    409: unknown;
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type CategoriesDeleteError = CategoriesDeleteErrors[keyof CategoriesDeleteErrors];
+
+export type CategoriesDeleteResponses = {
+    /**
+     * Successful Response
+     */
+    204: void;
+};
+
+export type CategoriesDeleteResponse = CategoriesDeleteResponses[keyof CategoriesDeleteResponses];
+
+export type CategoriesUpdateData = {
+    body: CategoryUpdate;
+    path: {
+        /**
+         * Category Id
+         */
+        category_id: string;
+    };
+    query?: never;
+    url: '/api/v1/categories/{category_id}';
+};
+
+export type CategoriesUpdateErrors = {
+    /**
+     * Nobody is signed in.
+     */
+    401: unknown;
+    /**
+     * The sign-in gave no verified email address.
+     */
+    403: unknown;
+    /**
+     * The person has no category with this ID.
+     */
+    404: unknown;
+    /**
+     * A different user has the email address of the sign-in, or a category with the same parent already has the name.
+     */
+    409: unknown;
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type CategoriesUpdateError = CategoriesUpdateErrors[keyof CategoriesUpdateErrors];
+
+export type CategoriesUpdateResponses = {
+    /**
+     * Successful Response
+     */
+    200: CategoryPublic;
+};
+
+export type CategoriesUpdateResponse = CategoriesUpdateResponses[keyof CategoriesUpdateResponses];

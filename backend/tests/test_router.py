@@ -10,7 +10,14 @@ def test_data_routes_are_below_api_v1() -> None:
 def test_each_route_has_a_tag() -> None:
     paths = app.openapi()["paths"]
 
-    assert paths.keys() >= {"/api/health", "/api/v1/me", "/api/v1/accounts", "/api/v1/accounts/{account_id}"}
+    assert paths.keys() >= {
+        "/api/health",
+        "/api/v1/me",
+        "/api/v1/accounts",
+        "/api/v1/accounts/{account_id}",
+        "/api/v1/categories",
+        "/api/v1/categories/{category_id}",
+    }
     # The operation ID of a route comes from its first tag.
     without_tag = [
         f"{method.upper()} {path}"
