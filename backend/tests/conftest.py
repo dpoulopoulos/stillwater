@@ -369,7 +369,8 @@ def record(session: Session, stored_ada: StoredUser) -> Callable[..., Transactio
 
     The function gets the account, the kind and the amount. A transfer also needs `to`, the account
     that receives it, and can have `arrives_as`, the amount that this account receives in its own
-    currency. The `session` fixture removes the rows after the test.
+    currency. A transaction can also have `on`, its day, a `description` and a `category`. With no
+    day, the day is 2027-01-15. The `session` fixture removes the rows after the test.
     """
 
     def do_record(
@@ -378,12 +379,18 @@ def record(session: Session, stored_ada: StoredUser) -> Callable[..., Transactio
         amount: int,
         to: Account | None = None,
         arrives_as: int | None = None,
+        *,
+        on: datetime.date | None = None,
+        description: str | None = None,
+        category: Category | None = None,
     ) -> Transaction:
         transaction = Transaction(
             account_id=of_account.id,
             kind=kind,
             amount=amount,
-            date=datetime.date(2027, 1, 15),
+            date=on or datetime.date(2027, 1, 15),
+            description=description,
+            category_id=None if category is None else category.id,
             counter_account_id=None if to is None else to.id,
             counter_amount=arrives_as,
             created_by=stored_ada.id,
