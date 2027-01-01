@@ -2,7 +2,7 @@
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { AccountsAddMemberData, AccountsAddMemberErrors, AccountsAddMemberResponses, AccountsCreateData, AccountsCreateErrors, AccountsCreateResponses, AccountsDeleteData, AccountsDeleteErrors, AccountsDeleteResponses, AccountsGetData, AccountsGetErrors, AccountsGetResponses, AccountsListAllData, AccountsListAllErrors, AccountsListAllResponses, AccountsListMembersData, AccountsListMembersErrors, AccountsListMembersResponses, AccountsRemoveMemberData, AccountsRemoveMemberErrors, AccountsRemoveMemberResponses, AccountsUpdateData, AccountsUpdateErrors, AccountsUpdateMemberData, AccountsUpdateMemberErrors, AccountsUpdateMemberResponses, AccountsUpdateResponses, CategoriesCreateData, CategoriesCreateErrors, CategoriesCreateResponses, CategoriesDeleteData, CategoriesDeleteErrors, CategoriesDeleteResponses, CategoriesListAllData, CategoriesListAllErrors, CategoriesListAllResponses, CategoriesUpdateData, CategoriesUpdateErrors, CategoriesUpdateResponses, HealthCheckData, HealthCheckResponses, TransactionsCreateData, TransactionsCreateErrors, TransactionsCreateResponses, TransactionsDeleteData, TransactionsDeleteErrors, TransactionsDeleteResponses, TransactionsGetData, TransactionsGetErrors, TransactionsGetResponses, TransactionsUpdateData, TransactionsUpdateErrors, TransactionsUpdateResponses, UsersMeData, UsersMeErrors, UsersMeResponses } from './types.gen';
+import type { AccountsAddMemberData, AccountsAddMemberErrors, AccountsAddMemberResponses, AccountsCreateData, AccountsCreateErrors, AccountsCreateResponses, AccountsDeleteData, AccountsDeleteErrors, AccountsDeleteResponses, AccountsGetData, AccountsGetErrors, AccountsGetResponses, AccountsListAllData, AccountsListAllErrors, AccountsListAllResponses, AccountsListMembersData, AccountsListMembersErrors, AccountsListMembersResponses, AccountsRemoveMemberData, AccountsRemoveMemberErrors, AccountsRemoveMemberResponses, AccountsUpdateData, AccountsUpdateErrors, AccountsUpdateMemberData, AccountsUpdateMemberErrors, AccountsUpdateMemberResponses, AccountsUpdateResponses, CategoriesCreateData, CategoriesCreateErrors, CategoriesCreateResponses, CategoriesDeleteData, CategoriesDeleteErrors, CategoriesDeleteResponses, CategoriesListAllData, CategoriesListAllErrors, CategoriesListAllResponses, CategoriesUpdateData, CategoriesUpdateErrors, CategoriesUpdateResponses, HealthCheckData, HealthCheckResponses, TransactionsCreateData, TransactionsCreateErrors, TransactionsCreateResponses, TransactionsDeleteData, TransactionsDeleteErrors, TransactionsDeleteResponses, TransactionsGetData, TransactionsGetErrors, TransactionsGetResponses, TransactionsListAllData, TransactionsListAllErrors, TransactionsListAllResponses, TransactionsUpdateData, TransactionsUpdateErrors, TransactionsUpdateResponses, UsersMeData, UsersMeErrors, UsersMeResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -370,3 +370,29 @@ export const transactionsUpdate = <ThrowOnError extends boolean = false>(options
         ...options.headers
     }
 });
+
+/**
+ * List All
+ *
+ * Return the transactions of the signed-in person, from the newest, in pages.
+ *
+ * The list has the transactions of each account where the person is a member. A transfer is in the
+ * list when the person is a member of its account or of its counter account, and it is there one
+ * time only. Each transaction is the same as the route of one transaction gives it.
+ *
+ * The newest `date` comes first. For one date, the transaction with the newest `created_at` comes first.
+ *
+ * Each filter is optional, and its description tells its rule. Two filters together give the
+ * transactions that match the two.
+ *
+ * A page has 50 transactions when `limit` is not there, and 200 at most. In the answer, `total` is
+ * the number of all the transactions that match the filters, in all the pages together.
+ *
+ * The answer is 404 when `account_id` is not an account of the person: the account does not exist,
+ * or the person is not a member of it. A `category_id` that no category has gives an empty list.
+ *
+ * The answer is 422 for a wrong value, for example a `limit` of more than 200, a date that is not a
+ * day in the ISO format, or an empty `q`. The answer is also 422 for a query value with a name that
+ * the route does not have. So a filter with a wrong name is not ignored.
+ */
+export const transactionsListAll = <ThrowOnError extends boolean = false>(options?: Options<TransactionsListAllData, ThrowOnError>): RequestResult<TransactionsListAllResponses, TransactionsListAllErrors, ThrowOnError> => (options?.client ?? client).get<TransactionsListAllResponses, TransactionsListAllErrors, ThrowOnError>({ url: '/api/v1/transactions', ...options });

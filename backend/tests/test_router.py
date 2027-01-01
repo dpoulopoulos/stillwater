@@ -19,6 +19,7 @@ def test_each_route_has_a_tag() -> None:
         "/api/v1/categories/{category_id}",
         "/api/v1/accounts/{account_id}/transactions",
         "/api/v1/accounts/{account_id}/transactions/{transaction_id}",
+        "/api/v1/transactions",
     }
     # The operation ID of a route comes from its first tag.
     without_tag = [

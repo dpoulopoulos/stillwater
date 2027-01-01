@@ -1,10 +1,16 @@
 import uuid
-from typing import Any
+from typing import Annotated, Any
 
-from fastapi import APIRouter, status
+from fastapi import APIRouter, Query, status
 
 from app.api.deps import CurrentUser, TransactionServiceDep
-from app.models.transaction import TransactionCreate, TransactionPublic, TransactionUpdate
+from app.models.transaction import (
+    TransactionCreate,
+    TransactionPage,
+    TransactionPublic,
+    TransactionQuery,
+    TransactionUpdate,
+)
 
 # The docs do not learn these answers from the dependency that gives the user, so they are here.
 # A transaction is a part of an account, so the path of each route starts with the account.
@@ -15,6 +21,17 @@ router = APIRouter(
         status.HTTP_401_UNAUTHORIZED: {"description": "Nobody is signed in."},
         status.HTTP_403_FORBIDDEN: {"description": "The sign-in gave no verified email address."},
         status.HTTP_404_NOT_FOUND: {"description": "The person has no account with this ID."},
+        status.HTTP_409_CONFLICT: {"description": "A different user has the email address of the sign-in."},
+    },
+)
+
+# The list has the transactions of all the accounts of the person, so its path has no account.
+list_router = APIRouter(
+    prefix="/transactions",
+    tags=["transactions"],
+    responses={
+        status.HTTP_401_UNAUTHORIZED: {"description": "Nobody is signed in."},
+        status.HTTP_403_FORBIDDEN: {"description": "The sign-in gave no verified email address."},
         status.HTTP_409_CONFLICT: {"description": "A different user has the email address of the sign-in."},
     },
 )
@@ -166,3 +183,36 @@ def delete(
     has no transaction with this ID.
     """
     transaction_service.delete(user, account_id, transaction_id)
+
+
+@list_router.get(
+    "",
+    responses={
+        status.HTTP_404_NOT_FOUND: {"description": "The person has no account with the ID of the `account_id` filter."}
+    },
+)
+def list_all(
+    user: CurrentUser, transaction_service: TransactionServiceDep, query: Annotated[TransactionQuery, Query()]
+) -> TransactionPage:
+    """Return the transactions of the signed-in person, from the newest, in pages.
+
+    The list has the transactions of each account where the person is a member. A transfer is in the
+    list when the person is a member of its account or of its counter account, and it is there one
+    time only. Each transaction is the same as the route of one transaction gives it.
+
+    The newest `date` comes first. For one date, the transaction with the newest `created_at` comes first.
+
+    Each filter is optional, and its description tells its rule. Two filters together give the
+    transactions that match the two.
+
+    A page has 50 transactions when `limit` is not there, and 200 at most. In the answer, `total` is
+    the number of all the transactions that match the filters, in all the pages together.
+
+    The answer is 404 when `account_id` is not an account of the person: the account does not exist,
+    or the person is not a member of it. A `category_id` that no category has gives an empty list.
+
+    The answer is 422 for a wrong value, for example a `limit` of more than 200, a date that is not a
+    day in the ISO format, or an empty `q`. The answer is also 422 for a query value with a name that
+    the route does not have. So a filter with a wrong name is not ignored.
+    """
+    return transaction_service.list_for_user(user, query)

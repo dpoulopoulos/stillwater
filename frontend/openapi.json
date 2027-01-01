@@ -1062,6 +1062,234 @@
           }
         }
       }
+    },
+    "/api/v1/transactions": {
+      "get": {
+        "tags": [
+          "transactions"
+        ],
+        "summary": "List All",
+        "description": "Return the transactions of the signed-in person, from the newest, in pages.\n\nThe list has the transactions of each account where the person is a member. A transfer is in the\nlist when the person is a member of its account or of its counter account, and it is there one\ntime only. Each transaction is the same as the route of one transaction gives it.\n\nThe newest `date` comes first. For one date, the transaction with the newest `created_at` comes first.\n\nEach filter is optional, and its description tells its rule. Two filters together give the\ntransactions that match the two.\n\nA page has 50 transactions when `limit` is not there, and 200 at most. In the answer, `total` is\nthe number of all the transactions that match the filters, in all the pages together.\n\nThe answer is 404 when `account_id` is not an account of the person: the account does not exist,\nor the person is not a member of it. A `category_id` that no category has gives an empty list.\n\nThe answer is 422 for a wrong value, for example a `limit` of more than 200, a date that is not a\nday in the ISO format, or an empty `q`. The answer is also 422 for a query value with a name that\nthe route does not have. So a filter with a wrong name is not ignored.",
+        "operationId": "transactions-list_all",
+        "parameters": [
+          {
+            "name": "account_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Give only the transactions of this account. A transfer matches when this is its account or its counter account.",
+              "title": "Account Id"
+            },
+            "description": "Give only the transactions of this account. A transfer matches when this is its account or its counter account."
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/TransactionKind"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Give only the transactions of this kind.",
+              "title": "Kind"
+            },
+            "description": "Give only the transactions of this kind."
+          },
+          {
+            "name": "category_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Give only the transactions with this category. A top category matches the transactions of its children too.",
+              "title": "Category Id"
+            },
+            "description": "Give only the transactions with this category. A top category matches the transactions of its children too."
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The first day of the list, for example `2027-01-15`. The day itself is in the list.",
+              "title": "From"
+            },
+            "description": "The first day of the list, for example `2027-01-15`. The day itself is in the list."
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The last day of the list, for example `2027-01-31`. The day itself is in the list.",
+              "title": "To"
+            },
+            "description": "The last day of the list, for example `2027-01-31`. The day itself is in the list."
+          },
+          {
+            "name": "min_amount",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "maximum": 9223372036854775807,
+                  "minimum": 0
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The smallest amount of the list, as an integer of minor units, for example cents. The amount itself is in the list. The filter compares the number only, and not the currency. For a transfer, it compares `amount`, and not `counter_amount`.",
+              "title": "Min Amount"
+            },
+            "description": "The smallest amount of the list, as an integer of minor units, for example cents. The amount itself is in the list. The filter compares the number only, and not the currency. For a transfer, it compares `amount`, and not `counter_amount`."
+          },
+          {
+            "name": "max_amount",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "maximum": 9223372036854775807,
+                  "minimum": 0
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The largest amount of the list. The amount itself is in the list. See `min_amount`.",
+              "title": "Max Amount"
+            },
+            "description": "The largest amount of the list. The amount itself is in the list. See `min_amount`."
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Give only the transactions with this text in the description. The case of the letters makes no difference.",
+              "title": "Q"
+            },
+            "description": "Give only the transactions with this text in the description. The case of the letters makes no difference."
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "description": "The number of the transactions in a page.",
+              "default": 50,
+              "title": "Limit"
+            },
+            "description": "The number of the transactions in a page."
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 9223372036854775807,
+              "minimum": 0,
+              "description": "The number of the transactions before the first one of the page.",
+              "default": 0,
+              "title": "Offset"
+            },
+            "description": "The number of the transactions before the first one of the page."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransactionPage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Nobody is signed in."
+          },
+          "403": {
+            "description": "The sign-in gave no verified email address."
+          },
+          "409": {
+            "description": "A different user has the email address of the sign-in."
+          },
+          "404": {
+            "description": "The person has no account with the ID of the `account_id` filter."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -1560,6 +1788,28 @@
           "transfer"
         ],
         "title": "TransactionKind"
+      },
+      "TransactionPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/TransactionPublic"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "total"
+        ],
+        "title": "TransactionPage",
+        "description": "One page of the list of the transactions."
       },
       "TransactionPublic": {
         "properties": {

@@ -11,6 +11,7 @@ v1_router.include_router(me.router)
 v1_router.include_router(accounts.router)
 v1_router.include_router(categories.router)
 v1_router.include_router(transactions.router)
+v1_router.include_router(transactions.list_router)
 
 # All the routes of the backend are below /api. All the other paths are free for the frontend.
 # The health route has no version: only the host checks it, so it is not part of the API.
