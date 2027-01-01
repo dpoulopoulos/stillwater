@@ -1,4 +1,5 @@
 import datetime
+import re
 import uuid
 from enum import StrEnum
 from typing import Annotated, Any
@@ -87,6 +88,22 @@ def _no_number_as_a_date(value: object) -> object:
     Without this, Pydantic reads a number as the seconds from 1970, and 0 becomes a date.
     """
     if isinstance(value, int | float):
+        # The client gets this message, as it is.
+        raise PydanticCustomError("date_type", "Input should be a valid date in the format YYYY-MM-DD")
+    return value
+
+
+# A day in the ISO format, for example 2027-01-15. The rule checks the shape only, not that the day exists.
+_ISO_DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
+
+
+def _only_a_day_in_the_iso_format(value: object) -> object:
+    """Refuse a text that does not have the shape of a day. Give each other value back, and Pydantic checks it.
+
+    A value of a URL is always a text. Without this, Pydantic reads a text with a number as the
+    seconds from 1970, and it accepts a day with a time of midnight.
+    """
+    if isinstance(value, str) and _ISO_DAY.fullmatch(value) is None:
         # The client gets this message, as it is.
         raise PydanticCustomError("date_type", "Input should be a valid date in the format YYYY-MM-DD")
     return value
@@ -247,3 +264,92 @@ class TransactionPublic(BaseModel):
     # The ID of the user who recorded the transaction.
     created_by: uuid.UUID
     created_at: datetime.datetime
+
+
+# The number of the transactions in a page, when the client gives no limit.
+DEFAULT_LIMIT = 50
+# The largest number of transactions in a page.
+MAX_LIMIT = 200
+# The largest offset that the database accepts: a 64-bit integer.
+MAX_OFFSET = 2**63 - 1
+
+# A day in a URL, as a text in the ISO format, for example 2027-01-15.
+FilterDate = Annotated[datetime.date, BeforeValidator(_only_a_day_in_the_iso_format)]
+# A limit for the amount of a transaction, in minor units. An amount is more than zero, and a limit
+# of zero is a limit that refuses nothing. A value of a URL is a text, so `strict` cannot be here.
+AmountLimit = Annotated[int, BodyField(ge=0, le=MAX_AMOUNT)]
+# The spaces at the two ends go first. A description has 200 characters at most, so a longer text finds nothing.
+SearchText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+
+
+class TransactionQuery(BaseModel):
+    """What a client sends to list the transactions: the filters, and the page that it wants.
+
+    Each value is optional. A filter with no value refuses nothing. Two filters together give the
+    transactions that match the two.
+    """
+
+    # A value that is not in this list is refused, and not ignored. A filter with a wrong name would
+    # give more transactions than the client asked for.
+    model_config = ConfigDict(extra="forbid")
+
+    # The API docs show each description. Each filter gives its rule there.
+    account_id: uuid.UUID | None = BodyField(
+        default=None,
+        description=(
+            "Give only the transactions of this account. "
+            "A transfer matches when this is its account or its counter account."
+        ),
+    )
+    kind: TransactionKind | None = BodyField(default=None, description="Give only the transactions of this kind.")
+    category_id: uuid.UUID | None = BodyField(
+        default=None,
+        description=(
+            "Give only the transactions with this category. "
+            "A top category matches the transactions of its children too."
+        ),
+    )
+    # `from` is a word of Python, so the two fields have a different name in the code. A client uses
+    # `from` and `to`.
+    date_from: FilterDate | None = BodyField(
+        default=None,
+        alias="from",
+        description="The first day of the list, for example `2027-01-15`. The day itself is in the list.",
+    )
+    date_to: FilterDate | None = BodyField(
+        default=None,
+        alias="to",
+        description="The last day of the list, for example `2027-01-31`. The day itself is in the list.",
+    )
+    min_amount: AmountLimit | None = BodyField(
+        default=None,
+        description=(
+            "The smallest amount of the list, as an integer of minor units, for example cents. "
+            "The amount itself is in the list. The filter compares the number only, and not the currency. "
+            "For a transfer, it compares `amount`, and not `counter_amount`."
+        ),
+    )
+    max_amount: AmountLimit | None = BodyField(
+        default=None,
+        description="The largest amount of the list. The amount itself is in the list. See `min_amount`.",
+    )
+    q: SearchText | None = BodyField(
+        default=None,
+        description=(
+            "Give only the transactions with this text in the description. The case of the letters makes no difference."
+        ),
+    )
+    limit: int = BodyField(
+        default=DEFAULT_LIMIT, ge=1, le=MAX_LIMIT, description="The number of the transactions in a page."
+    )
+    offset: int = BodyField(
+        default=0, ge=0, le=MAX_OFFSET, description="The number of the transactions before the first one of the page."
+    )
+
+
+class TransactionPage(BaseModel):
+    """One page of the list of the transactions."""
+
+    items: list[TransactionPublic]
+    # The number of the transactions that match the filters, in all the pages together.
+    total: int
