@@ -5,7 +5,15 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 
-from app.models.transaction import MAX_AMOUNT, TransactionCreate, TransactionUpdate
+from app.models.transaction import (
+    MAX_AMOUNT,
+    MAX_OFFSET,
+    TransactionCreate,
+    TransactionKind,
+    TransactionPage,
+    TransactionQuery,
+    TransactionUpdate,
+)
 
 LUNCH: dict[str, Any] = {"kind": "expense", "amount": 1250, "date": "2027-01-15"}
 SAVING: dict[str, Any] = {
@@ -315,3 +323,162 @@ def test_the_schema_of_a_change_shows_null_only_for_the_fields_that_accept_it() 
         "category_id": True,
         "counter_amount": True,
     }
+
+
+def test_a_query_with_no_values_has_no_filters_and_gives_the_first_page_of_50() -> None:
+    query = TransactionQuery.model_validate({})
+
+    assert query.model_dump() == {
+        "account_id": None,
+        "kind": None,
+        "category_id": None,
+        "date_from": None,
+        "date_to": None,
+        "min_amount": None,
+        "max_amount": None,
+        "q": None,
+        "limit": 50,
+        "offset": 0,
+    }
+
+
+def test_a_query_reads_each_filter_from_the_text_of_a_url() -> None:
+    account_id, category_id = uuid.uuid4(), uuid.uuid4()
+
+    # Each value of a URL is a text.
+    query = TransactionQuery.model_validate(
+        {
+            "account_id": str(account_id),
+            "kind": "expense",
+            "category_id": str(category_id),
+            "from": "2027-01-01",
+            "to": "2027-01-31",
+            "min_amount": "100",
+            "max_amount": "5000",
+            "q": "lunch",
+            "limit": "20",
+            "offset": "40",
+        }
+    )
+
+    assert (query.account_id, query.kind, query.category_id) == (account_id, TransactionKind.EXPENSE, category_id)
+    assert (query.date_from, query.date_to) == (datetime.date(2027, 1, 1), datetime.date(2027, 1, 31))
+    assert (query.min_amount, query.max_amount, query.q) == (100, 5000, "lunch")
+    assert (query.limit, query.offset) == (20, 40)
+
+
+@pytest.mark.parametrize("name", ["date_from", "date_to"])
+def test_the_two_dates_of_a_query_have_only_the_names_from_and_to(name: str) -> None:
+    with pytest.raises(ValidationError) as refusal:
+        TransactionQuery.model_validate({name: "2027-01-01"})
+
+    assert messages_of(refusal.value) == [((name,), "Extra inputs are not permitted")]
+
+
+@pytest.mark.parametrize("name", ["category", "account", "search", "page", "sort", "amount"])
+def test_a_query_refuses_a_value_that_is_not_one_of_its_ten(name: str) -> None:
+    # A filter with a wrong name would give more transactions than the client asked for.
+    with pytest.raises(ValidationError) as refusal:
+        TransactionQuery.model_validate({name: "1"})
+
+    assert messages_of(refusal.value) == [((name,), "Extra inputs are not permitted")]
+
+
+@pytest.mark.parametrize("kind", ["refund", "", "Expense"])
+def test_a_query_refuses_a_kind_that_is_not_one_of_the_three(kind: str) -> None:
+    with pytest.raises(ValidationError) as refusal:
+        TransactionQuery.model_validate({"kind": kind})
+
+    assert messages_of(refusal.value) == [(("kind",), "Input should be 'expense', 'income' or 'transfer'")]
+
+
+@pytest.mark.parametrize("name", ["account_id", "category_id"])
+def test_a_query_refuses_an_id_that_is_not_a_uuid(name: str) -> None:
+    with pytest.raises(ValidationError) as refusal:
+        TransactionQuery.model_validate({name: "groceries"})
+
+    assert [field for field, _ in messages_of(refusal.value)] == [(name,)]
+
+
+@pytest.mark.parametrize("name", ["from", "to"])
+@pytest.mark.parametrize(
+    "date", ["0", "86400", "20270115", "2027-01-15T00:00:00", "2027-1-15", "15/01/2027", "tomorrow", ""]
+)
+def test_a_query_refuses_a_date_that_is_not_a_day_in_the_iso_format(name: str, date: str) -> None:
+    with pytest.raises(ValidationError) as refusal:
+        TransactionQuery.model_validate({name: date})
+
+    assert messages_of(refusal.value) == [((name,), "Input should be a valid date in the format YYYY-MM-DD")]
+
+
+def test_a_query_refuses_a_day_that_no_calendar_has() -> None:
+    with pytest.raises(ValidationError) as refusal:
+        TransactionQuery.model_validate({"from": "2027-02-30"})
+
+    assert [field for field, _ in messages_of(refusal.value)] == [("from",)]
+
+
+@pytest.mark.parametrize("name", ["min_amount", "max_amount"])
+def test_the_limits_of_the_amount_go_from_zero_to_the_largest_amount_of_the_database(name: str) -> None:
+    assert getattr(TransactionQuery.model_validate({name: "0"}), name) == 0
+    assert getattr(TransactionQuery.model_validate({name: str(MAX_AMOUNT)}), name) == MAX_AMOUNT
+
+
+@pytest.mark.parametrize("name", ["min_amount", "max_amount"])
+@pytest.mark.parametrize("amount", ["-1", str(MAX_AMOUNT + 1), "12.5", "1e3", "ten", ""])
+def test_a_query_refuses_a_limit_of_the_amount_that_is_not_an_integer_in_the_range(name: str, amount: str) -> None:
+    with pytest.raises(ValidationError) as refusal:
+        TransactionQuery.model_validate({name: amount})
+
+    assert [field for field, _ in messages_of(refusal.value)] == [(name,)]
+
+
+def test_the_spaces_at_the_two_ends_of_the_search_text_go_and_the_spaces_inside_stay() -> None:
+    assert TransactionQuery.model_validate({"q": "  a  b \n"}).q == "a  b"
+
+
+@pytest.mark.parametrize("q", ["", " ", " \t\n "])
+def test_a_query_refuses_an_empty_search_text(q: str) -> None:
+    with pytest.raises(ValidationError) as refusal:
+        TransactionQuery.model_validate({"q": q})
+
+    assert messages_of(refusal.value) == [(("q",), "String should have at least 1 character")]
+
+
+def test_the_search_text_has_200_characters_at_most() -> None:
+    assert TransactionQuery.model_validate({"q": "a" * 200}).q == "a" * 200
+    with pytest.raises(ValidationError) as refusal:
+        TransactionQuery.model_validate({"q": "a" * 201})
+
+    assert messages_of(refusal.value) == [(("q",), "String should have at most 200 characters")]
+
+
+@pytest.mark.parametrize("limit", ["1", "200"])
+def test_a_page_has_from_1_to_200_transactions(limit: str) -> None:
+    assert TransactionQuery.model_validate({"limit": limit}).limit == int(limit)
+
+
+@pytest.mark.parametrize("limit", ["0", "-1", "201", "1000", "many", ""])
+def test_a_query_refuses_a_page_that_is_empty_or_too_large(limit: str) -> None:
+    with pytest.raises(ValidationError) as refusal:
+        TransactionQuery.model_validate({"limit": limit})
+
+    assert [field for field, _ in messages_of(refusal.value)] == [("limit",)]
+
+
+def test_the_largest_offset_of_the_database_is_accepted() -> None:
+    assert TransactionQuery.model_validate({"offset": str(MAX_OFFSET)}).offset == MAX_OFFSET == 2**63 - 1
+
+
+@pytest.mark.parametrize("offset", ["-1", str(2**63), "1.5", "first", ""])
+def test_a_query_refuses_an_offset_that_is_negative_or_too_large_for_the_database(offset: str) -> None:
+    with pytest.raises(ValidationError) as refusal:
+        TransactionQuery.model_validate({"offset": offset})
+
+    assert [field for field, _ in messages_of(refusal.value)] == [("offset",)]
+
+
+def test_a_page_has_its_transactions_and_the_number_of_all_the_transactions() -> None:
+    page = TransactionPage(items=[], total=120)
+
+    assert page.model_dump() == {"items": [], "total": 120}
