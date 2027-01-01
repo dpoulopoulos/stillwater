@@ -26,7 +26,14 @@ from app.exceptions import (
     ServiceError,
     TransactionCategoryKindMismatchError,
     TransactionCategoryNotOwnError,
+    TransactionCounterAmountError,
     TransactionNotFoundError,
+    TransferAccountForbiddenError,
+    TransferCategoryError,
+    TransferCounterAccountNotFoundError,
+    TransferCounterAmountNotAllowedError,
+    TransferCounterAmountRequiredError,
+    TransferSameAccountError,
     ValidationError,
 )
 
@@ -94,6 +101,15 @@ def transaction_exception_mappings() -> dict[type[ServiceError], int]:
         # The category is a value of the body. So the answer is not 404, which is for the thing of the path.
         TransactionCategoryNotOwnError: status.HTTP_422_UNPROCESSABLE_CONTENT,
         TransactionCategoryKindMismatchError: status.HTTP_422_UNPROCESSABLE_CONTENT,
+        # The counter account is a value of the body too. But the person asks for an account, so the
+        # answers are the same as for the account of the path: 404 and 403.
+        TransferCounterAccountNotFoundError: status.HTTP_404_NOT_FOUND,
+        TransferAccountForbiddenError: status.HTTP_403_FORBIDDEN,
+        TransferSameAccountError: status.HTTP_422_UNPROCESSABLE_CONTENT,
+        TransferCounterAmountRequiredError: status.HTTP_422_UNPROCESSABLE_CONTENT,
+        TransferCounterAmountNotAllowedError: status.HTTP_422_UNPROCESSABLE_CONTENT,
+        TransferCategoryError: status.HTTP_422_UNPROCESSABLE_CONTENT,
+        TransactionCounterAmountError: status.HTTP_422_UNPROCESSABLE_CONTENT,
     }
 
 
