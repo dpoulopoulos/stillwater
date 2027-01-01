@@ -1,9 +1,9 @@
 import datetime
 import uuid
 from enum import StrEnum
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any
 
-from pydantic import BaseModel, BeforeValidator, ConfigDict, StringConstraints, field_validator
+from pydantic import BaseModel, BeforeValidator, ConfigDict, StringConstraints, ValidationInfo, field_validator
 from pydantic import Field as BodyField
 from pydantic_core import PydanticCustomError
 from sqlalchemy import BigInteger, CheckConstraint, Index
@@ -98,6 +98,9 @@ def _without_null(schema: dict[str, Any]) -> None:
     del schema["default"]
 
 
+# The money of these kinds arrives in one account or leaves one account. They have no counter account.
+_KINDS_WITH_ONE_ACCOUNT = (TransactionKind.EXPENSE, TransactionKind.INCOME)
+
 # A count of minor units, for example cents, with no sign. `strict` refuses a number with decimals,
 # also 12.0, and a number in a text. Without it, Pydantic changes them to an integer.
 Amount = Annotated[int, BodyField(strict=True, gt=0, le=MAX_AMOUNT)]
@@ -108,16 +111,62 @@ Description = Annotated[str, StringConstraints(strip_whitespace=True, min_length
 
 
 class TransactionCreate(BaseModel):
-    """What a client sends to record an expense or an income. Values that break a rule do not make this object."""
+    """What a client sends to record an expense, an income or a transfer.
 
-    # A transfer has a counter account, and these values have none. So a transfer is not in the list.
-    kind: Literal["expense", "income"]
+    Values that break a rule do not make this object. Each kind has its own values: only an expense
+    and an income can have a category, and only a transfer has a counter account and can have a
+    counter amount. Null is accepted for a value that the kind does not have.
+
+    These values do not know the two accounts of a transfer. So the service checks the counter account
+    and the currencies.
+    """
+
+    # The checks of the fields below read the kind, so the kind is the first field.
+    kind: TransactionKind
+    # For a transfer: the amount that leaves the account of the path, in the currency of that account.
     amount: Amount
     date: TransactionDate
     # A transaction with no description has null here, and not an empty text.
     description: Description | None = None
     # A category of the person who records the transaction, with the kind of the transaction.
     category_id: uuid.UUID | None = None
+    # The account that receives a transfer. A transfer always has one, so the check also runs when the
+    # field is not there.
+    counter_account_id: uuid.UUID | None = BodyField(default=None, validate_default=True)
+    # The amount that the counter account receives, in its own currency. Only for a transfer between
+    # two currencies.
+    counter_amount: Amount | None = None
+
+    @field_validator("category_id")
+    @classmethod
+    def _no_category_for_a_transfer(cls, value: uuid.UUID | None, info: ValidationInfo) -> uuid.UUID | None:
+        """Refuse a category for a transfer. A transfer is not spending and not earning."""
+        if info.data.get("kind") == TransactionKind.TRANSFER and value is not None:
+            # The client gets this message, as it is.
+            raise PydanticCustomError("transfer_category", "A transfer has no category.")
+        return value
+
+    @field_validator("counter_account_id")
+    @classmethod
+    def _counter_account_for_a_transfer_only(cls, value: uuid.UUID | None, info: ValidationInfo) -> uuid.UUID | None:
+        """Refuse a transfer with no counter account, and a counter account for a different kind."""
+        # With a wrong kind, the values have no kind. Then the client gets only the problem of the kind.
+        kind = info.data.get("kind")
+        if kind == TransactionKind.TRANSFER and value is None:
+            # The client gets these messages, as they are.
+            raise PydanticCustomError("counter_account_required", "A transfer needs a counter account.")
+        if kind in _KINDS_WITH_ONE_ACCOUNT and value is not None:
+            raise PydanticCustomError("counter_account_not_allowed", "Only a transfer has a counter account.")
+        return value
+
+    @field_validator("counter_amount")
+    @classmethod
+    def _counter_amount_for_a_transfer_only(cls, value: int | None, info: ValidationInfo) -> int | None:
+        """Refuse a counter amount for an expense and for an income. They have one account only."""
+        if info.data.get("kind") in _KINDS_WITH_ONE_ACCOUNT and value is not None:
+            # The client gets this message, as it is.
+            raise PydanticCustomError("counter_amount_not_allowed", "Only a transfer has a counter amount.")
+        return value
 
 
 class TransactionUpdate(BaseModel):

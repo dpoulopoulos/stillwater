@@ -255,7 +255,7 @@ export const categoriesUpdate = <ThrowOnError extends boolean = false>(options: 
 /**
  * Create
  *
- * Record an expense or an income in an account. An owner and a writer can do this.
+ * Record an expense, an income or a transfer in an account. An owner and a writer can do this.
  *
  * `amount` is a count of minor units, for example cents, in the currency of the account. It is an
  * integer that is more than zero, with no sign: `kind` gives the direction of the money. `date` is
@@ -264,13 +264,26 @@ export const categoriesUpdate = <ThrowOnError extends boolean = false>(options: 
  * `description` and `category_id` are optional. The category must be one of the categories of the
  * signed-in person, and its kind must be the kind of the transaction.
  *
+ * A transfer moves money from the account of the path to a second account of the person. It is one
+ * transaction, and not an expense and an income. `counter_account_id` is the account that receives
+ * the money, and it is necessary. The person needs the right to write in the two accounts. When the
+ * two accounts have different currencies, `counter_amount` is necessary: the amount that the counter
+ * account receives, in minor units of its own currency. The app does not convert money. When the two
+ * accounts have the same currency, `counter_amount` must be null or not there. A transfer has no
+ * category.
+ *
  * The answer is 422 for a wrong value: an amount of zero, a negative amount, an amount with
- * decimals, or a kind that is not `expense` or `income`. A transfer is not possible in this route.
- * The answer is also 422 when the person has no category with the ID of the body, and when the
- * category has a different kind.
+ * decimals, or a kind that is not `expense`, `income` or `transfer`. The answer is also 422 when the
+ * person has no category with the ID of the body, and when the category has a different kind.
+ *
+ * For a transfer, the answer is 422 when `counter_account_id` is not there, when it is the account of
+ * the path, when the body has a category, and when `counter_amount` breaks the rule of the
+ * currencies. The answer is also 422 when an expense or an income has `counter_account_id` or
+ * `counter_amount`.
  *
  * The answer is 404 when the account does not exist, and also when the person is not a member of it.
- * The answer is 403 when the person is a reader of the account.
+ * The answer is 403 when the person is a reader of the account. The counter account of a transfer
+ * has the same two answers, with a message of its own.
  */
 export const transactionsCreate = <ThrowOnError extends boolean = false>(options: Options<TransactionsCreateData, ThrowOnError>): RequestResult<TransactionsCreateResponses, TransactionsCreateErrors, ThrowOnError> => (options.client ?? client).post<TransactionsCreateResponses, TransactionsCreateErrors, ThrowOnError>({
     url: '/api/v1/accounts/{account_id}/transactions',

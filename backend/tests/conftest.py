@@ -516,9 +516,10 @@ def transaction_service_with_removed_category(session: Session, account_service:
 
 @pytest.fixture
 def transaction_service_with_removed_account(session: Session, account_service: AccountService) -> TransactionService:
-    """Give a test a transaction service that does not find the second account of a transfer.
+    """Give a test a transaction service that loses the second account of a transfer.
 
-    It acts as a request does when a parallel request deletes the account after the read of the transfer.
+    It acts as a request does when a parallel request deletes the account: after the read of a
+    transfer, or after the search of the counter account of a new transfer.
     """
     return TransactionService(
         session,

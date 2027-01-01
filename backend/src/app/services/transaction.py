@@ -13,8 +13,10 @@ from app.exceptions import (
     TransactionNotFoundError,
     TransferAccountForbiddenError,
     TransferCategoryError,
+    TransferCounterAccountNotFoundError,
     TransferCounterAmountNotAllowedError,
     TransferCounterAmountRequiredError,
+    TransferSameAccountError,
 )
 from app.models.account import Account, AccountRole
 from app.models.transaction import (
@@ -52,8 +54,7 @@ class TransactionService:
     can do the action with the account.
 
     A transfer belongs to two accounts. A person finds it through each of them. To read it, the right
-    in one account is sufficient. To change or remove it, the person needs the right in the two.
-    This service does not record a transfer.
+    in one account is sufficient. To record, change or remove it, the person needs the right in the two.
     """
 
     def __init__(
@@ -68,24 +69,42 @@ class TransactionService:
         self.transaction_repository = transaction_repository
         # The service only reads the categories: to check the category of a transaction, and to show it.
         self.category_repository = category_repository
-        # The service only reads the accounts: to find the second account of a transfer.
+        # The service only reads the accounts: to find and to check the second account of a transfer.
         self.account_repository = account_repository
         # The account service knows who can read and who can write the data of an account.
         self.account_service = account_service
 
     def create(self, user: User, account_id: uuid.UUID, transaction_create: TransactionCreate) -> TransactionPublic:
-        """Record an expense or an income in an account. The person becomes the one who recorded it.
+        """Record an expense, an income or a transfer in an account. The person becomes the one who recorded it.
+
+        The money of a transfer leaves the account, and the counter account receives it. A transfer
+        is one row. The person needs the right to write in the two accounts.
 
         Raises:
             AccountNotFoundError: If the account does not exist, or if the person is not a member of it.
             AccountActionForbiddenError: If the role of the person does not permit a write.
             TransactionCategoryNotOwnError: If the person has no category with the ID of the category.
             TransactionCategoryKindMismatchError: If the kind of the category is not the kind of the transaction.
+            TransferSameAccountError: If the counter account of a transfer is the account.
+            TransferCounterAccountNotFoundError: If the counter account does not exist, or if the person
+                is not a member of it.
+            TransferAccountForbiddenError: If the role of the person in the counter account does not permit a write.
+            TransferCounterAmountRequiredError: If the two accounts have different currencies, and the
+                transfer has no counter amount.
+            TransferCounterAmountNotAllowedError: If the two accounts have the same currency, and the
+                transfer has a counter amount.
         """
         account, _ = self.account_service.get_for_action(user, account_id, AccountAction.WRITE)
         # The rollback below removes the values of the row from the memory, so read the ID first.
         user_id = user.id
         kind = TransactionKind(transaction_create.kind)
+        # The values of a new transaction have a counter account for a transfer, and only for a transfer.
+        counter_account_id = transaction_create.counter_account_id
+        counter = None
+        if counter_account_id is not None:
+            counter = self._get_counter_account_for_a_new_transfer(
+                user_id, account, counter_account_id, transaction_create.counter_amount
+            )
         category_id = transaction_create.category_id
         if category_id is not None:
             self._refuse_a_wrong_category(user_id, category_id, kind)
@@ -98,6 +117,8 @@ class TransactionService:
                     date=transaction_create.date,
                     description=transaction_create.description,
                     category_id=category_id,
+                    counter_account_id=counter_account_id,
+                    counter_amount=transaction_create.counter_amount,
                     created_by=user_id,
                 )
             )
@@ -105,9 +126,11 @@ class TransactionService:
         except IntegrityError:
             self.session.rollback()
             self._refuse_a_removed_category(user_id, category_id)
-            # The cause was not the category.
+            self._refuse_a_removed_counter_account(user_id, counter_account_id)
+            # The cause was not the category and not the counter account.
             raise
-        return self._to_public(transaction, _Accounts(own=account))
+        # The person can write in the counter account, so the person can learn its name.
+        return self._to_public(transaction, _Accounts(own=account, counter=counter, sees_counter=True))
 
     def get(self, user: User, account_id: uuid.UUID, transaction_id: uuid.UUID) -> TransactionPublic:
         """Give a transaction of an account. Each member of the account can read it.
@@ -240,6 +263,52 @@ class TransactionService:
     def _permits(role: AccountRole | None, action: AccountAction) -> bool:
         """Tell if a person with this role in an account can do the action. `None` is the role of no member."""
         return role is not None and role_can(role, action)
+
+    def _get_counter_account_for_a_new_transfer(
+        self, user_id: uuid.UUID, account: Account, counter_account_id: uuid.UUID, counter_amount: int | None
+    ) -> Account:
+        """Give the counter account of a new transfer, if the person can send money from the account to it.
+
+        The check of the counter account comes before the check of the counter amount. So only a
+        person who can write in the counter account learns from the answer if the two currencies
+        are the same.
+
+        Raises:
+            TransferSameAccountError: If the counter account is the account.
+            TransferCounterAccountNotFoundError: If the counter account does not exist, or if the person
+                is not a member of it. The error is the same for the two causes.
+            TransferAccountForbiddenError: If the role of the person in the counter account does not permit a write.
+            TransferCounterAmountRequiredError: If the two accounts have different currencies, and
+                there is no counter amount.
+            TransferCounterAmountNotAllowedError: If the two accounts have the same currency, and
+                there is a counter amount.
+        """
+        if counter_account_id == account.id:
+            raise TransferSameAccountError()
+        found = self.account_repository.get_by_id_and_user(counter_account_id, user_id)
+        if found is None:
+            raise TransferCounterAccountNotFoundError()
+        counter, role = found
+        if not self._permits(role, AccountAction.WRITE):
+            raise TransferAccountForbiddenError()
+        self._refuse_a_wrong_counter_amount(account, counter, counter_amount)
+        return counter
+
+    def _refuse_a_removed_counter_account(self, user_id: uuid.UUID, counter_account_id: uuid.UUID | None) -> None:
+        """Tell, after the database refused a write, if the cause was the counter account of the transfer.
+
+        A parallel request can delete the counter account after `_get_counter_account_for_a_new_transfer`
+        found it. Then the database refuses the transfer, because it has no row for the account.
+
+        Give the ID of the counter account of the new transaction, or `None` when it has none.
+
+        Raises:
+            TransferCounterAccountNotFoundError: If the person no longer has the counter account.
+        """
+        if counter_account_id is None:
+            return
+        if self.account_repository.get_by_id_and_user(counter_account_id, user_id) is None:
+            raise TransferCounterAccountNotFoundError() from None
 
     def _refuse_a_value_of_a_different_kind(self, accounts: _Accounts, values: Mapping[str, Any]) -> None:
         """Refuse a change with a value that a transaction of this kind cannot have.
