@@ -25,14 +25,16 @@ from app.models.transaction import (
     TransactionCategoryPublic,
     TransactionCreate,
     TransactionKind,
+    TransactionPage,
     TransactionPublic,
+    TransactionQuery,
     TransactionUpdate,
 )
 from app.models.user import User
 from app.repositories.account import AccountRepository
 from app.repositories.category import CategoryRepository
-from app.repositories.transaction import TransactionRepository
-from app.rights import AccountAction, role_can
+from app.repositories.transaction import ListedTransaction, TransactionRepository
+from app.rights import AccountAction, role_can, roles_that_can
 from app.services.account import AccountService
 
 
@@ -51,8 +53,9 @@ class _Accounts:
 class TransactionService:
     """The rules for the transactions of an account. The service commits, and the repositories do not.
 
-    A transaction belongs to an account. So each method asks the account service first if the person
-    can do the action with the account.
+    A transaction belongs to an account. So each method for one account asks the account service
+    first if the person can do the action with the account. The list has the transactions of all the
+    accounts of the person. There, the query gives only the accounts where the person can read.
 
     A transfer belongs to two accounts. A person finds it through each of them. To read it, the right
     in one account is sufficient. To record, change or remove it, the person needs the right in the two.
@@ -133,6 +136,27 @@ class TransactionService:
         # The person can write in the counter account, so the person can learn its name.
         accounts = _Accounts(own=account, counter=counter, sees_counter=True)
         return self._to_public(transaction, accounts, self._category_of(transaction))
+
+    def list_for_user(self, user: User, query: TransactionQuery) -> TransactionPage:
+        """Give one page of the transactions of each account where the person has the right to read.
+
+        The query has the filters and the page. The newest transaction comes first. The page also
+        has the number of all the transactions that match the filters.
+
+        A transfer is a transaction of its two accounts. So it is in the list when the person can
+        read one of them, and it is there one time only. Each transaction is the same as `get` gives it.
+
+        Raises:
+            AccountNotFoundError: If the query has the filter of an account that does not exist, or
+                of an account where the person is not a member.
+        """
+        if query.account_id is not None:
+            # Without this check, the filter of a closed account gives an empty list, or the transfers
+            # between that account and an account of the person. A wrong ID then looks like an
+            # account with no transactions.
+            self.account_service.get_for_action(user, query.account_id, AccountAction.READ)
+        listed, total = self.transaction_repository.list_for_user(user.id, roles_that_can(AccountAction.READ), query)
+        return TransactionPage(items=[self._listed_to_public(each) for each in listed], total=total)
 
     def get(self, user: User, account_id: uuid.UUID, transaction_id: uuid.UUID) -> TransactionPublic:
         """Give a transaction of an account. Each member of the account can read it.
@@ -410,6 +434,18 @@ class TransactionService:
             created_by=transaction.created_by,
             created_at=transaction.created_at,
         )
+
+    def _listed_to_public(self, listed: ListedTransaction) -> TransactionPublic:
+        """Give a transaction of a list as a client sees it. The row has all its values, so this reads nothing."""
+        accounts = _Accounts(
+            own=listed.account,
+            counter=listed.counter_account,
+            sees_counter=self._permits(listed.counter_role, AccountAction.READ),
+        )
+        category = None
+        if listed.category is not None:
+            category = self._category_to_public(listed.category, listed.parent_name)
+        return self._to_public(listed.transaction, accounts, category)
 
     def _category_of(self, transaction: Transaction) -> TransactionCategoryPublic | None:
         """Read the category of a transaction, and give it as each member of its account sees it.
