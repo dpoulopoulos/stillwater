@@ -58,7 +58,7 @@ from tests.late_account_member_repository import LateAccountMemberRepository
 from tests.late_category_repository import LateCategoryRepository
 from tests.late_user_repository import LateUserRepository
 from tests.meeting_account_member_repository import MeetingAccountMemberRepository
-from tests.removed_parent_category_repository import RemovedParentCategoryRepository
+from tests.removed_category_repository import RemovedCategoryRepository
 from tests.silent_proxy import SilentProxy
 
 BACKEND_FOLDER = Path(__file__).parent.parent
@@ -288,7 +288,7 @@ def category_service_with_removed_parent(session: Session) -> CategoryService:
 
     It acts as a request does when a parallel request deletes the parent of its new child.
     """
-    return CategoryService(session, RemovedParentCategoryRepository(session))
+    return CategoryService(session, RemovedCategoryRepository(session))
 
 
 @pytest.fixture

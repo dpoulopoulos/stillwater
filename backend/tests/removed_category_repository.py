@@ -6,10 +6,10 @@ from app.models.category import Category, CategoryKind
 from app.repositories.category import CategoryRepository
 
 
-class RemovedParentCategoryRepository(CategoryRepository):
+class RemovedCategoryRepository(CategoryRepository):
     """A repository that finds, at its first search by ID, a top category that is not in the database.
 
-    It acts as the database does when a parallel request removes a parent: the search finds the row,
+    It acts as the database does when a parallel request removes a category: the search finds the row,
     and then the other request deletes it. The category that the first search gives is an expense.
     """
 
