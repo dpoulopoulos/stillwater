@@ -1,7 +1,11 @@
 import datetime
 import uuid
 from enum import StrEnum
+from typing import Annotated, Any, Literal
 
+from pydantic import BaseModel, BeforeValidator, ConfigDict, StringConstraints, field_validator
+from pydantic import Field as BodyField
+from pydantic_core import PydanticCustomError
 from sqlalchemy import BigInteger, CheckConstraint, Index
 from sqlmodel import AutoString, Field, SQLModel
 
@@ -71,3 +75,109 @@ class Transaction(SQLModel, PrimaryKeyMixin, CreatedAtMixin, table=True):
     # The user who recorded the transaction. The column has no delete rule, as the user of an account
     # member. The step with the admin page decides what happens to the data of a deleted user.
     created_by: uuid.UUID = Field(foreign_key="user.id")
+
+
+# The largest amount that the column of the database holds: a 64-bit integer.
+MAX_AMOUNT = 2**63 - 1
+
+
+def _no_number_as_a_date(value: object) -> object:
+    """Refuse a number as a date. Give each other value back, and Pydantic checks it.
+
+    Without this, Pydantic reads a number as the seconds from 1970, and 0 becomes a date.
+    """
+    if isinstance(value, int | float):
+        # The client gets this message, as it is.
+        raise PydanticCustomError("date_type", "Input should be a valid date in the format YYYY-MM-DD")
+    return value
+
+
+def _without_null(schema: dict[str, Any]) -> None:
+    """Take null from the schema of a field. Use it for a field that refuses null from a client."""
+    schema["anyOf"] = [option for option in schema["anyOf"] if option != {"type": "null"}]
+    del schema["default"]
+
+
+# A count of minor units, for example cents, with no sign. `strict` refuses a number with decimals,
+# also 12.0, and a number in a text. Without it, Pydantic changes them to an integer.
+Amount = Annotated[int, BodyField(strict=True, gt=0, le=MAX_AMOUNT)]
+# A day as a text in the ISO format, for example 2027-01-15.
+TransactionDate = Annotated[datetime.date, BeforeValidator(_no_number_as_a_date)]
+# The spaces at the two ends go first. Then the description must have 1 to 200 characters.
+Description = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+
+
+class TransactionCreate(BaseModel):
+    """What a client sends to record an expense or an income. Values that break a rule do not make this object."""
+
+    # A transfer has a counter account, and these values have none. So a transfer is not in the list.
+    kind: Literal["expense", "income"]
+    amount: Amount
+    date: TransactionDate
+    # A transaction with no description has null here, and not an empty text.
+    description: Description | None = None
+    # A category of the person who records the transaction, with the kind of the transaction.
+    category_id: uuid.UUID | None = None
+
+
+class TransactionUpdate(BaseModel):
+    """What a client sends to change a transaction. A field that the client does not send stays as it is.
+
+    Null removes the description or the category. The rules for the values are the same as for a new transaction.
+    """
+
+    # Null is different from a field that is not there. So the service must read only the fields that
+    # the client gave: `model_dump(exclude_unset=True)`.
+
+    # A field that is not in this list is refused, and not ignored, as for a change of an account.
+    # So a client that sends `kind` or `account_id` learns that the value did not change.
+    model_config = ConfigDict(extra="forbid")
+
+    # A transaction always has an amount and a date. `None` is only the default, which tells that the
+    # client gave no value. The check below refuses null from a client, and the schema does not show it.
+    amount: Amount | None = BodyField(default=None, json_schema_extra=_without_null)
+    date: TransactionDate | None = BodyField(default=None, json_schema_extra=_without_null)
+    description: Description | None = None
+    category_id: uuid.UUID | None = None
+
+    @field_validator("amount", "date")
+    @classmethod
+    def _refuse_null(cls, value: object) -> object:
+        """Refuse null for a field that a transaction always has. Pydantic does not check a default."""
+        if value is None:
+            # The client gets this message, as it is.
+            raise PydanticCustomError(
+                "value_required", "A transaction always has this value. To keep the value, do not send the field."
+            )
+        return value
+
+
+class TransactionCategoryPublic(BaseModel):
+    """What a member of an account learns about the category of a transaction.
+
+    The category can belong to a different member, so this has no more than the two names.
+    """
+
+    id: uuid.UUID
+    name: str
+    # Empty for a top category.
+    parent_name: str | None
+
+
+class TransactionPublic(BaseModel):
+    """What a client learns about one transaction."""
+
+    id: uuid.UUID
+    account_id: uuid.UUID
+    kind: TransactionKind
+    # A count of minor units with no sign. The kind gives the direction of the money.
+    amount: int
+    # The currency of the account. The amount is in this currency.
+    currency: str
+    date: datetime.date
+    description: str | None
+    # Empty for a transaction with no category.
+    category: TransactionCategoryPublic | None
+    # The ID of the user who recorded the transaction.
+    created_by: uuid.UUID
+    created_at: datetime.datetime
