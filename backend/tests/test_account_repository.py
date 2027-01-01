@@ -1,6 +1,7 @@
 import uuid
 from collections.abc import Callable
 
+import pytest
 from sqlmodel import Session, select
 
 from app.models.account import Account, AccountMember, AccountRole
@@ -123,6 +124,64 @@ def test_get_by_id_and_user_needs_the_two_values_to_agree(
     # Each person is a member, but of the other account.
     assert repository.get_by_id_and_user(account.id, stored_grace.id) is None
     assert repository.get_by_id_and_user(savings.id, stored_ada.id) is None
+
+
+@pytest.mark.parametrize("role", AccountRole)
+def test_get_by_id_with_role_gives_the_account_with_the_role_of_a_member(
+    session: Session,
+    account: Account,
+    stored_ada: User,
+    add_member: Callable[[Account, User, AccountRole], AccountMember],
+    role: AccountRole,
+) -> None:
+    add_member(account, stored_ada, role)
+
+    found = AccountRepository(session).get_by_id_with_role(account.id, stored_ada.id)
+
+    assert found == (account, role)
+    assert found is not None
+    # A real role, and not the plain text of the database.
+    assert isinstance(found[1], AccountRole)
+
+
+def test_get_by_id_with_role_gives_the_account_with_no_role_for_a_person_who_is_not_a_member(
+    session: Session,
+    account: Account,
+    stored_ada: User,
+    stored_grace: User,
+    add_member: Callable[[Account, User, AccountRole], AccountMember],
+) -> None:
+    # The role of a different member is not the role of the person.
+    add_member(account, stored_grace, AccountRole.OWNER)
+
+    assert AccountRepository(session).get_by_id_with_role(account.id, stored_ada.id) == (account, None)
+
+
+def test_get_by_id_with_role_gives_nothing_for_an_unknown_account(
+    session: Session,
+    account: Account,
+    stored_ada: User,
+    add_member: Callable[[Account, User, AccountRole], AccountMember],
+) -> None:
+    # The person is a member of a different account.
+    add_member(account, stored_ada, AccountRole.OWNER)
+
+    assert AccountRepository(session).get_by_id_with_role(uuid.uuid4(), stored_ada.id) is None
+
+
+def test_get_by_id_with_role_gives_one_account_with_many_members_one_time(
+    session: Session,
+    account: Account,
+    stored_ada: User,
+    stored_grace: User,
+    add_member: Callable[[Account, User, AccountRole], AccountMember],
+) -> None:
+    add_member(account, stored_ada, AccountRole.OWNER)
+    add_member(account, stored_grace, AccountRole.READER)
+    repository = AccountRepository(session)
+
+    assert repository.get_by_id_with_role(account.id, stored_ada.id) == (account, AccountRole.OWNER)
+    assert repository.get_by_id_with_role(account.id, stored_grace.id) == (account, AccountRole.READER)
 
 
 def test_the_repository_gives_real_roles_and_not_plain_text(
