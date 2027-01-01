@@ -5,7 +5,7 @@ from typing import Annotated
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, StringConstraints
 from pydantic_core import PydanticCustomError
-from sqlalchemy import CheckConstraint, UniqueConstraint
+from sqlalchemy import BigInteger, CheckConstraint, UniqueConstraint
 from sqlmodel import AutoString, Field, SQLModel
 
 from app.currencies import CURRENCY_DECIMALS
@@ -32,7 +32,8 @@ class AccountRole(StrEnum):
 class Account(SQLModel, PrimaryKeyMixin, CreatedAtMixin, table=True):
     """A place that holds money, in one currency.
 
-    The table has no column for the balance. The app calculates a balance, and does not store it.
+    The table has no column for the balance. The app calculates a balance from the opening balance
+    and the transactions, and does not store it.
     """
 
     __table_args__ = (
@@ -46,6 +47,11 @@ class Account(SQLModel, PrimaryKeyMixin, CreatedAtMixin, table=True):
     # a later migration. A row from the database gives a plain `str`, which is equal to its enum member.
     type: AccountType = Field(sa_type=AutoString)
     currency: str
+    # What the account held before its first transaction. A count of minor units, for example cents,
+    # in the currency of the account. This is the one amount with a sign: it is a total, not a
+    # transaction. A credit card with a debt starts below zero.
+    # The database also has the default, so a row that an older version of the app writes gets zero.
+    opening_balance: int = Field(default=0, sa_type=BigInteger, sa_column_kwargs={"server_default": "0"})
 
 
 class AccountMember(SQLModel, PrimaryKeyMixin, CreatedAtMixin, table=True):
