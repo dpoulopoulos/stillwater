@@ -1,3 +1,5 @@
+from collections.abc import Callable
+
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -6,11 +8,18 @@ from app.api.error_handlers import (
     account_exception_mappings,
     add_error_handlers,
     base_exception_mappings,
+    category_exception_mappings,
     user_exception_mappings,
 )
 from app.exceptions import (
     AccountActionForbiddenError,
     AccountNotFoundError,
+    CategoryHasChildrenError,
+    CategoryKindMismatchError,
+    CategoryNameTakenError,
+    CategoryNotFoundError,
+    CategoryParentIsChildError,
+    CategoryParentNotFoundError,
     ConflictError,
     EmailInUseError,
     EmailNotVerifiedError,
@@ -188,3 +197,38 @@ def test_an_account_that_loses_its_last_owner_gives_409_and_a_clear_message(erro
     assert response.json() == {
         "detail": "An account must have one owner or more. Make a different member an owner first."
     }
+
+
+def test_category_errors_map_to_their_statuses() -> None:
+    assert category_exception_mappings() == {
+        CategoryNotFoundError: 404,
+        CategoryParentNotFoundError: 404,
+        CategoryKindMismatchError: 422,
+        CategoryParentIsChildError: 422,
+        CategoryNameTakenError: 409,
+        CategoryHasChildrenError: 409,
+    }
+
+
+@pytest.mark.parametrize(
+    ("error_class", "status_code", "message"),
+    [
+        (CategoryNotFoundError, 404, "There is no category with this ID."),
+        (CategoryParentNotFoundError, 404, "There is no category with the ID of the parent."),
+        (CategoryKindMismatchError, 422, "A child must have the kind of its parent."),
+        (CategoryParentIsChildError, 422, "The parent is a child of a different category. A child cannot be a parent."),
+        (CategoryNameTakenError, 409, "A category with this name is already there. Give a different name."),
+        (CategoryHasChildrenError, 409, "This category has children. Delete its children first."),
+    ],
+)
+def test_a_category_error_gives_its_status_and_a_clear_message(
+    error_app: FastAPI, error_class: Callable[[], ServiceError], status_code: int, message: str
+) -> None:
+    @error_app.get("/category-error", tags=["test"])
+    def category_error() -> None:
+        raise error_class()
+
+    response = TestClient(error_app).get("/category-error")
+
+    assert response.status_code == status_code
+    assert response.json() == {"detail": message}

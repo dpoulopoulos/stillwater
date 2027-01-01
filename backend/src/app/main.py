@@ -8,6 +8,7 @@ from app.api.error_handlers import (
     account_exception_mappings,
     add_error_handlers,
     base_exception_mappings,
+    category_exception_mappings,
     user_exception_mappings,
 )
 from app.api.operation_id import operation_id
@@ -73,7 +74,15 @@ def create_app(google: Provider | None = None) -> FastAPI:
     )
     # A service raises one of our errors, and these handlers turn it into an HTTP answer.
     # A feature with its own errors has its own map. Add the map to this list.
-    add_error_handlers(app, [base_exception_mappings(), user_exception_mappings(), account_exception_mappings()])
+    add_error_handlers(
+        app,
+        [
+            base_exception_mappings(),
+            user_exception_mappings(),
+            account_exception_mappings(),
+            category_exception_mappings(),
+        ],
+    )
     return app
 
 

@@ -13,11 +13,25 @@ from app.exceptions.base_exceptions import (
     ServiceError,
     ValidationError,
 )
+from app.exceptions.category_exceptions import (
+    CategoryHasChildrenError,
+    CategoryKindMismatchError,
+    CategoryNameTakenError,
+    CategoryNotFoundError,
+    CategoryParentIsChildError,
+    CategoryParentNotFoundError,
+)
 from app.exceptions.user_exceptions import EmailInUseError, EmailNotVerifiedError
 
 __all__ = [
     "AccountActionForbiddenError",
     "AccountNotFoundError",
+    "CategoryHasChildrenError",
+    "CategoryKindMismatchError",
+    "CategoryNameTakenError",
+    "CategoryNotFoundError",
+    "CategoryParentIsChildError",
+    "CategoryParentNotFoundError",
     "ConflictError",
     "EmailInUseError",
     "EmailNotVerifiedError",

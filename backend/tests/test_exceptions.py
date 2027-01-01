@@ -3,6 +3,12 @@ import pytest
 from app.exceptions import (
     AccountActionForbiddenError,
     AccountNotFoundError,
+    CategoryHasChildrenError,
+    CategoryKindMismatchError,
+    CategoryNameTakenError,
+    CategoryNotFoundError,
+    CategoryParentIsChildError,
+    CategoryParentNotFoundError,
     ConflictError,
     EmailInUseError,
     ForbiddenError,
@@ -55,3 +61,27 @@ def test_a_member_that_is_not_found_is_a_thing_that_is_not_there() -> None:
 
 def test_an_account_that_loses_its_last_owner_is_a_conflict() -> None:
     assert issubclass(LastOwnerError, ConflictError)
+
+
+def test_a_category_that_is_not_found_is_a_thing_that_is_not_there() -> None:
+    assert issubclass(CategoryNotFoundError, NotFoundError)
+
+
+def test_a_parent_of_a_new_category_that_is_not_found_is_a_thing_that_is_not_there() -> None:
+    assert issubclass(CategoryParentNotFoundError, NotFoundError)
+
+
+def test_a_child_with_a_different_kind_than_its_parent_is_an_input_that_breaks_a_rule() -> None:
+    assert issubclass(CategoryKindMismatchError, ValidationError)
+
+
+def test_a_parent_that_is_a_child_is_an_input_that_breaks_a_rule() -> None:
+    assert issubclass(CategoryParentIsChildError, ValidationError)
+
+
+def test_a_category_name_that_a_sibling_has_is_a_thing_that_is_already_there() -> None:
+    assert issubclass(CategoryNameTakenError, ConflictError)
+
+
+def test_a_delete_of_a_category_that_has_children_is_a_conflict() -> None:
+    assert issubclass(CategoryHasChildrenError, ConflictError)

@@ -8,6 +8,12 @@ from starlette.types import ExceptionHandler
 from app.exceptions import (
     AccountActionForbiddenError,
     AccountNotFoundError,
+    CategoryHasChildrenError,
+    CategoryKindMismatchError,
+    CategoryNameTakenError,
+    CategoryNotFoundError,
+    CategoryParentIsChildError,
+    CategoryParentNotFoundError,
     ConflictError,
     EmailInUseError,
     EmailNotVerifiedError,
@@ -63,6 +69,18 @@ def account_exception_mappings() -> dict[type[ServiceError], int]:
         MemberExistsError: status.HTTP_409_CONFLICT,
         MemberNotFoundError: status.HTTP_404_NOT_FOUND,
         LastOwnerError: status.HTTP_409_CONFLICT,
+    }
+
+
+def category_exception_mappings() -> dict[type[ServiceError], int]:
+    """Give the status of each error of the categories."""
+    return {
+        CategoryNotFoundError: status.HTTP_404_NOT_FOUND,
+        CategoryParentNotFoundError: status.HTTP_404_NOT_FOUND,
+        CategoryKindMismatchError: status.HTTP_422_UNPROCESSABLE_CONTENT,
+        CategoryParentIsChildError: status.HTTP_422_UNPROCESSABLE_CONTENT,
+        CategoryNameTakenError: status.HTTP_409_CONFLICT,
+        CategoryHasChildrenError: status.HTTP_409_CONFLICT,
     }
 
 
