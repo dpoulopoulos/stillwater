@@ -1,0 +1,795 @@
+import datetime
+import uuid
+from collections.abc import Callable
+
+import pytest
+from sqlalchemy import delete
+from sqlalchemy.exc import IntegrityError
+from sqlmodel import Session, col, select
+
+from app.exceptions import (
+    AccountActionForbiddenError,
+    AccountNotFoundError,
+    TransactionCategoryKindMismatchError,
+    TransactionCategoryNotOwnError,
+    TransactionNotFoundError,
+)
+from app.models.account import Account, AccountMember, AccountRole
+from app.models.category import Category, CategoryKind
+from app.models.transaction import (
+    Transaction,
+    TransactionCategoryPublic,
+    TransactionCreate,
+    TransactionKind,
+    TransactionUpdate,
+)
+from app.models.user import User
+from app.services.transaction import TransactionService
+
+DAY = datetime.date(2027, 1, 15)
+
+
+def new_transaction(
+    kind: TransactionKind = TransactionKind.EXPENSE,
+    amount: int = 1250,
+    description: str | None = None,
+    category: Category | None = None,
+) -> TransactionCreate:
+    """Give the values of a new transaction, as a client sends them."""
+    return TransactionCreate(
+        kind=kind.value,
+        amount=amount,
+        date=DAY,
+        description=description,
+        category_id=None if category is None else category.id,
+    )
+
+
+def rows_of(session: Session, account: Account) -> list[Transaction]:
+    """Give each transaction of the account, as the database has it, in the order of the amounts."""
+    session.expire_all()
+    statement = select(Transaction).where(Transaction.account_id == account.id).order_by(col(Transaction.amount))
+    return list(session.exec(statement).all())
+
+
+def amounts_of(session: Session, account: Account) -> list[int]:
+    """Give the amount of each transaction of the account, as the database has it, from the smallest."""
+    return [row.amount for row in rows_of(session, account)]
+
+
+@pytest.mark.parametrize("kind", [TransactionKind.EXPENSE, TransactionKind.INCOME])
+def test_create_records_an_expense_and_an_income(
+    session: Session,
+    transaction_service: TransactionService,
+    stored_ada: User,
+    account_of_ada: Account,
+    kind: TransactionKind,
+) -> None:
+    created = transaction_service.create(stored_ada, account_of_ada.id, new_transaction(kind, description="Lunch"))
+
+    (row,) = rows_of(session, account_of_ada)
+    assert (row.id, row.kind, row.amount, row.date, row.description) == (created.id, kind, 1250, DAY, "Lunch")
+    assert (row.category_id, row.counter_account_id, row.counter_amount) == (None, None, None)
+
+
+def test_create_gives_the_transaction_as_the_client_sees_it(
+    transaction_service: TransactionService, stored_ada: User, account_of_ada: Account
+) -> None:
+    created = transaction_service.create(stored_ada, account_of_ada.id, new_transaction(description="Lunch"))
+
+    assert isinstance(created.id, uuid.UUID)
+    assert (created.account_id, created.kind, created.amount) == (account_of_ada.id, TransactionKind.EXPENSE, 1250)
+    assert (created.date, created.description, created.category) == (DAY, "Lunch", None)
+    assert datetime.datetime.now(datetime.UTC) - created.created_at < datetime.timedelta(minutes=1)
+
+
+def test_the_answer_has_the_currency_of_the_account(
+    session: Session, transaction_service: TransactionService, stored_ada: User, account_of_ada: Account
+) -> None:
+    account_of_ada.currency = "JPY"
+    session.flush()
+
+    created = transaction_service.create(stored_ada, account_of_ada.id, new_transaction())
+
+    assert created.currency == "JPY"
+    assert transaction_service.get(stored_ada, account_of_ada.id, created.id).currency == "JPY"
+
+
+def test_the_person_who_asks_is_the_person_who_recorded_the_transaction(
+    session: Session,
+    transaction_service: TransactionService,
+    stored_ada: User,
+    stored_grace: User,
+    account_of_ada: Account,
+    add_member: Callable[[Account, User, AccountRole], AccountMember],
+) -> None:
+    add_member(account_of_ada, stored_grace, AccountRole.WRITER)
+
+    of_ada = transaction_service.create(stored_ada, account_of_ada.id, new_transaction(amount=100))
+    of_grace = transaction_service.create(stored_grace, account_of_ada.id, new_transaction(amount=200))
+
+    assert (of_ada.created_by, of_grace.created_by) == (stored_ada.id, stored_grace.id)
+    assert [row.created_by for row in rows_of(session, account_of_ada)] == [stored_ada.id, stored_grace.id]
+
+
+def test_create_with_a_top_category_gives_the_name_of_the_category(
+    session: Session,
+    transaction_service: TransactionService,
+    stored_ada: User,
+    account_of_ada: Account,
+    add_category: Callable[[User, str, CategoryKind], Category],
+) -> None:
+    food = add_category(stored_ada, "Food", CategoryKind.EXPENSE)
+
+    created = transaction_service.create(stored_ada, account_of_ada.id, new_transaction(category=food))
+
+    assert created.category == TransactionCategoryPublic(id=food.id, name="Food", parent_name=None)
+    assert [row.category_id for row in rows_of(session, account_of_ada)] == [food.id]
+
+
+def test_create_with_a_child_category_gives_the_name_of_its_parent_too(
+    transaction_service: TransactionService,
+    stored_ada: User,
+    account_of_ada: Account,
+    add_category: Callable[[User, str, CategoryKind], Category],
+    add_child: Callable[[Category, str], Category],
+) -> None:
+    groceries = add_child(add_category(stored_ada, "Food", CategoryKind.EXPENSE), "Groceries")
+
+    created = transaction_service.create(stored_ada, account_of_ada.id, new_transaction(category=groceries))
+
+    assert created.category == TransactionCategoryPublic(id=groceries.id, name="Groceries", parent_name="Food")
+
+
+def test_create_records_an_income_with_an_income_category(
+    transaction_service: TransactionService,
+    stored_ada: User,
+    account_of_ada: Account,
+    add_category: Callable[[User, str, CategoryKind], Category],
+) -> None:
+    salary = add_category(stored_ada, "Salary", CategoryKind.INCOME)
+
+    created = transaction_service.create(
+        stored_ada, account_of_ada.id, new_transaction(TransactionKind.INCOME, category=salary)
+    )
+
+    assert (created.kind, created.category) == (
+        TransactionKind.INCOME,
+        TransactionCategoryPublic(id=salary.id, name="Salary", parent_name=None),
+    )
+
+
+def test_the_service_commits_the_new_transaction(
+    session: Session, transaction_service: TransactionService, stored_ada: User, account_of_ada: Account
+) -> None:
+    created = transaction_service.create(stored_ada, account_of_ada.id, new_transaction())
+
+    # A rollback removes only the changes after the last commit.
+    session.rollback()
+    assert session.exec(select(Transaction).where(Transaction.id == created.id)).one().amount == 1250
+
+
+@pytest.mark.parametrize("role", [AccountRole.WRITER, AccountRole.OWNER])
+def test_a_member_with_the_right_to_write_can_record_a_transaction(
+    session: Session,
+    transaction_service: TransactionService,
+    stored_grace: User,
+    account_of_ada: Account,
+    add_member: Callable[[Account, User, AccountRole], AccountMember],
+    role: AccountRole,
+) -> None:
+    add_member(account_of_ada, stored_grace, role)
+
+    transaction_service.create(stored_grace, account_of_ada.id, new_transaction())
+
+    assert amounts_of(session, account_of_ada) == [1250]
+
+
+def test_create_refuses_a_reader(
+    session: Session,
+    transaction_service: TransactionService,
+    stored_grace: User,
+    account_of_ada: Account,
+    add_member: Callable[[Account, User, AccountRole], AccountMember],
+) -> None:
+    add_member(account_of_ada, stored_grace, AccountRole.READER)
+
+    with pytest.raises(AccountActionForbiddenError):
+        transaction_service.create(stored_grace, account_of_ada.id, new_transaction())
+
+    assert amounts_of(session, account_of_ada) == []
+
+
+def test_create_refuses_a_person_who_is_not_a_member(
+    session: Session, transaction_service: TransactionService, stored_grace: User, account_of_ada: Account
+) -> None:
+    with pytest.raises(AccountNotFoundError):
+        transaction_service.create(stored_grace, account_of_ada.id, new_transaction())
+
+    assert amounts_of(session, account_of_ada) == []
+
+
+def test_create_refuses_an_account_that_does_not_exist(
+    transaction_service: TransactionService, stored_ada: User
+) -> None:
+    with pytest.raises(AccountNotFoundError):
+        transaction_service.create(stored_ada, uuid.uuid4(), new_transaction())
+
+
+def test_create_refuses_a_category_that_does_not_exist(
+    session: Session, transaction_service: TransactionService, stored_ada: User, account_of_ada: Account
+) -> None:
+    with pytest.raises(TransactionCategoryNotOwnError):
+        transaction_service.create(
+            stored_ada,
+            account_of_ada.id,
+            TransactionCreate(kind="expense", amount=1250, date=DAY, category_id=uuid.uuid4()),
+        )
+
+    assert amounts_of(session, account_of_ada) == []
+
+
+def test_create_refuses_a_category_of_a_different_member(
+    session: Session,
+    transaction_service: TransactionService,
+    stored_ada: User,
+    stored_grace: User,
+    account_of_ada: Account,
+    add_member: Callable[[Account, User, AccountRole], AccountMember],
+    add_category: Callable[[User, str, CategoryKind], Category],
+) -> None:
+    add_member(account_of_ada, stored_grace, AccountRole.WRITER)
+    of_grace = add_category(stored_grace, "Food", CategoryKind.EXPENSE)
+
+    # The same error as for a category that does not exist, so a person learns nothing.
+    with pytest.raises(TransactionCategoryNotOwnError):
+        transaction_service.create(stored_ada, account_of_ada.id, new_transaction(category=of_grace))
+
+    assert amounts_of(session, account_of_ada) == []
+
+
+@pytest.mark.parametrize(
+    ("kind", "kind_of_category"),
+    [(TransactionKind.EXPENSE, CategoryKind.INCOME), (TransactionKind.INCOME, CategoryKind.EXPENSE)],
+)
+def test_create_refuses_a_category_with_a_different_kind_than_the_transaction(
+    session: Session,
+    transaction_service: TransactionService,
+    stored_ada: User,
+    account_of_ada: Account,
+    add_category: Callable[[User, str, CategoryKind], Category],
+    kind: TransactionKind,
+    kind_of_category: CategoryKind,
+) -> None:
+    category = add_category(stored_ada, "Refunds", kind_of_category)
+
+    with pytest.raises(TransactionCategoryKindMismatchError):
+        transaction_service.create(stored_ada, account_of_ada.id, new_transaction(kind, category=category))
+
+    assert amounts_of(session, account_of_ada) == []
+
+
+def test_a_person_with_no_right_to_write_learns_nothing_about_a_category(
+    transaction_service: TransactionService,
+    stored_ada: User,
+    stored_grace: User,
+    account_of_ada: Account,
+    add_category: Callable[[User, str, CategoryKind], Category],
+) -> None:
+    of_ada = add_category(stored_ada, "Food", CategoryKind.EXPENSE)
+
+    # The check of the account comes before the check of the category.
+    with pytest.raises(AccountNotFoundError):
+        transaction_service.create(stored_grace, account_of_ada.id, new_transaction(category=of_ada))
+
+
+def test_create_refuses_a_category_that_a_parallel_request_removed(
+    session: Session,
+    transaction_service: TransactionService,
+    transaction_service_with_removed_category: TransactionService,
+    stored_ada: User,
+    account_of_ada: Account,
+) -> None:
+    # The commit of this transaction makes the rows of the user and of the account final.
+    transaction_service.create(stored_ada, account_of_ada.id, new_transaction())
+
+    # The search of this service finds the category, and then the database has no row for it.
+    with pytest.raises(TransactionCategoryNotOwnError):
+        transaction_service_with_removed_category.create(
+            stored_ada,
+            account_of_ada.id,
+            TransactionCreate(kind="expense", amount=500, date=DAY, category_id=uuid.uuid4()),
+        )
+
+    assert amounts_of(session, account_of_ada) == [1250]
+    # The session is not broken, so the service works after the refusal.
+    transaction_service.create(stored_ada, account_of_ada.id, new_transaction(amount=990))
+    assert amounts_of(session, account_of_ada) == [990, 1250]
+
+
+def test_create_does_not_hide_a_refusal_of_the_database_with_a_different_cause(
+    transaction_service: TransactionService,
+    stored_ada: User,
+    account_of_ada: Account,
+    add_category: Callable[[User, str, CategoryKind], Category],
+) -> None:
+    food = add_category(stored_ada, "Food", CategoryKind.EXPENSE)
+    # The commit of this transaction makes the rows of the user, the account and the category final.
+    transaction_service.create(stored_ada, account_of_ada.id, new_transaction())
+    # These values did not go through the checks of the model. The database refuses the long description.
+    too_long = TransactionCreate.model_construct(
+        kind="expense", amount=500, date=DAY, description="a" * 201, category_id=food.id
+    )
+
+    with pytest.raises(IntegrityError, match="ck_transaction_description_length"):
+        transaction_service.create(stored_ada, account_of_ada.id, too_long)
+
+
+@pytest.mark.parametrize("role", AccountRole)
+def test_get_gives_the_transaction_to_a_member_with_each_role(
+    transaction_service: TransactionService,
+    stored_ada: User,
+    stored_grace: User,
+    account_of_ada: Account,
+    add_member: Callable[[Account, User, AccountRole], AccountMember],
+    role: AccountRole,
+) -> None:
+    add_member(account_of_ada, stored_grace, role)
+    created = transaction_service.create(stored_ada, account_of_ada.id, new_transaction(description="Lunch"))
+
+    assert transaction_service.get(stored_grace, account_of_ada.id, created.id) == created
+
+
+def test_a_second_member_sees_the_category_of_the_member_who_recorded_the_transaction(
+    transaction_service: TransactionService,
+    stored_ada: User,
+    stored_grace: User,
+    account_of_ada: Account,
+    add_member: Callable[[Account, User, AccountRole], AccountMember],
+    add_category: Callable[[User, str, CategoryKind], Category],
+    add_child: Callable[[Category, str], Category],
+) -> None:
+    add_member(account_of_ada, stored_grace, AccountRole.READER)
+    groceries = add_child(add_category(stored_ada, "Food", CategoryKind.EXPENSE), "Groceries")
+    created = transaction_service.create(stored_ada, account_of_ada.id, new_transaction(category=groceries))
+
+    for_grace = transaction_service.get(stored_grace, account_of_ada.id, created.id)
+
+    assert for_grace.category == TransactionCategoryPublic(id=groceries.id, name="Groceries", parent_name="Food")
+
+
+def test_after_the_delete_of_its_category_a_transaction_has_no_category(
+    session: Session,
+    transaction_service: TransactionService,
+    stored_ada: User,
+    account_of_ada: Account,
+    add_category: Callable[[User, str, CategoryKind], Category],
+) -> None:
+    food = add_category(stored_ada, "Food", CategoryKind.EXPENSE)
+    created = transaction_service.create(stored_ada, account_of_ada.id, new_transaction(category=food))
+
+    session.delete(food)
+    session.commit()
+
+    assert transaction_service.get(stored_ada, account_of_ada.id, created.id).category is None
+
+
+def test_get_gives_no_category_when_a_parallel_request_deleted_it_after_the_read_of_the_transaction(
+    session: Session,
+    transaction_service: TransactionService,
+    stored_ada: User,
+    account_of_ada: Account,
+    add_category: Callable[[User, str, CategoryKind], Category],
+) -> None:
+    food = add_category(stored_ada, "Food", CategoryKind.EXPENSE)
+    created = transaction_service.create(stored_ada, account_of_ada.id, new_transaction(category=food))
+    in_memory = session.get(Transaction, created.id)
+    assert in_memory is not None
+    assert in_memory.category_id == food.id
+
+    # The session does not read the transaction again, so its row in the memory keeps the ID of the
+    # category. This is what a request has when a parallel request deletes the category after its read.
+    session.execute(delete(Category).where(col(Category.id) == food.id))
+
+    assert transaction_service.get(stored_ada, account_of_ada.id, created.id).category is None
+
+
+def test_get_refuses_a_person_who_is_not_a_member(
+    transaction_service: TransactionService, stored_ada: User, stored_grace: User, account_of_ada: Account
+) -> None:
+    created = transaction_service.create(stored_ada, account_of_ada.id, new_transaction())
+
+    with pytest.raises(AccountNotFoundError):
+        transaction_service.get(stored_grace, account_of_ada.id, created.id)
+
+
+def test_get_refuses_a_transaction_that_does_not_exist(
+    transaction_service: TransactionService, stored_ada: User, account_of_ada: Account
+) -> None:
+    with pytest.raises(TransactionNotFoundError):
+        transaction_service.get(stored_ada, account_of_ada.id, uuid.uuid4())
+
+
+def test_the_service_refuses_a_transaction_of_a_different_account_of_the_person(
+    session: Session,
+    transaction_service: TransactionService,
+    stored_ada: User,
+    account_of_ada: Account,
+    savings: Account,
+    add_member: Callable[[Account, User, AccountRole], AccountMember],
+) -> None:
+    add_member(savings, stored_ada, AccountRole.OWNER)
+    created = transaction_service.create(stored_ada, account_of_ada.id, new_transaction())
+
+    # The path of the request has the wrong account.
+    with pytest.raises(TransactionNotFoundError):
+        transaction_service.get(stored_ada, savings.id, created.id)
+    with pytest.raises(TransactionNotFoundError):
+        transaction_service.update(stored_ada, savings.id, created.id, TransactionUpdate(amount=1))
+    with pytest.raises(TransactionNotFoundError):
+        transaction_service.delete(stored_ada, savings.id, created.id)
+
+    assert amounts_of(session, account_of_ada) == [1250]
+
+
+def test_update_changes_each_value_that_the_change_has(
+    session: Session,
+    transaction_service: TransactionService,
+    stored_ada: User,
+    account_of_ada: Account,
+    add_category: Callable[[User, str, CategoryKind], Category],
+) -> None:
+    food = add_category(stored_ada, "Food", CategoryKind.EXPENSE)
+    leisure = add_category(stored_ada, "Leisure", CategoryKind.EXPENSE)
+    created = transaction_service.create(
+        stored_ada, account_of_ada.id, new_transaction(description="Lunch", category=food)
+    )
+    next_day = datetime.date(2027, 1, 16)
+
+    changed = transaction_service.update(
+        stored_ada,
+        account_of_ada.id,
+        created.id,
+        TransactionUpdate(amount=990, date=next_day, description="Cinema", category_id=leisure.id),
+    )
+
+    assert (changed.amount, changed.date, changed.description) == (990, next_day, "Cinema")
+    assert changed.category == TransactionCategoryPublic(id=leisure.id, name="Leisure", parent_name=None)
+    (row,) = rows_of(session, account_of_ada)
+    assert (row.amount, row.date, row.description, row.category_id) == (990, next_day, "Cinema", leisure.id)
+
+
+def test_update_keeps_each_value_that_the_change_does_not_have(
+    session: Session,
+    transaction_service: TransactionService,
+    stored_ada: User,
+    account_of_ada: Account,
+    add_category: Callable[[User, str, CategoryKind], Category],
+) -> None:
+    food = add_category(stored_ada, "Food", CategoryKind.EXPENSE)
+    created = transaction_service.create(
+        stored_ada, account_of_ada.id, new_transaction(description="Lunch", category=food)
+    )
+
+    changed = transaction_service.update(stored_ada, account_of_ada.id, created.id, TransactionUpdate(amount=990))
+
+    assert changed == created.model_copy(update={"amount": 990})
+    (row,) = rows_of(session, account_of_ada)
+    assert (row.amount, row.date, row.description, row.category_id) == (990, DAY, "Lunch", food.id)
+
+
+def test_update_with_no_values_changes_nothing(
+    transaction_service: TransactionService, stored_ada: User, account_of_ada: Account
+) -> None:
+    created = transaction_service.create(stored_ada, account_of_ada.id, new_transaction(description="Lunch"))
+
+    assert transaction_service.update(stored_ada, account_of_ada.id, created.id, TransactionUpdate()) == created
+
+
+def test_update_with_null_removes_the_description_and_the_category(
+    session: Session,
+    transaction_service: TransactionService,
+    stored_ada: User,
+    account_of_ada: Account,
+    add_category: Callable[[User, str, CategoryKind], Category],
+) -> None:
+    food = add_category(stored_ada, "Food", CategoryKind.EXPENSE)
+    created = transaction_service.create(
+        stored_ada, account_of_ada.id, new_transaction(description="Lunch", category=food)
+    )
+
+    changed = transaction_service.update(
+        stored_ada, account_of_ada.id, created.id, TransactionUpdate(description=None, category_id=None)
+    )
+
+    assert (changed.description, changed.category) == (None, None)
+    (row,) = rows_of(session, account_of_ada)
+    assert (row.amount, row.description, row.category_id) == (1250, None, None)
+
+
+def test_update_does_not_change_the_kind_the_account_and_the_person_who_recorded_the_transaction(
+    session: Session,
+    transaction_service: TransactionService,
+    stored_ada: User,
+    stored_grace: User,
+    account_of_ada: Account,
+    add_member: Callable[[Account, User, AccountRole], AccountMember],
+) -> None:
+    add_member(account_of_ada, stored_grace, AccountRole.WRITER)
+    created = transaction_service.create(stored_ada, account_of_ada.id, new_transaction())
+
+    changed = transaction_service.update(stored_grace, account_of_ada.id, created.id, TransactionUpdate(amount=990))
+
+    assert (changed.kind, changed.account_id, changed.created_by, changed.created_at) == (
+        TransactionKind.EXPENSE,
+        account_of_ada.id,
+        stored_ada.id,
+        created.created_at,
+    )
+
+
+def test_the_service_commits_the_change(
+    session: Session, transaction_service: TransactionService, stored_ada: User, account_of_ada: Account
+) -> None:
+    created = transaction_service.create(stored_ada, account_of_ada.id, new_transaction())
+
+    transaction_service.update(stored_ada, account_of_ada.id, created.id, TransactionUpdate(amount=990))
+
+    # A rollback removes only the changes after the last commit.
+    session.rollback()
+    assert amounts_of(session, account_of_ada) == [990]
+
+
+def test_a_writer_can_change_a_transaction_of_a_different_member_and_keep_its_category(
+    session: Session,
+    transaction_service: TransactionService,
+    stored_ada: User,
+    stored_grace: User,
+    account_of_ada: Account,
+    add_member: Callable[[Account, User, AccountRole], AccountMember],
+    add_category: Callable[[User, str, CategoryKind], Category],
+) -> None:
+    add_member(account_of_ada, stored_grace, AccountRole.WRITER)
+    of_ada = add_category(stored_ada, "Food", CategoryKind.EXPENSE)
+    created = transaction_service.create(stored_ada, account_of_ada.id, new_transaction(category=of_ada))
+
+    without_the_field = transaction_service.update(
+        stored_grace, account_of_ada.id, created.id, TransactionUpdate(amount=990)
+    )
+    # A form sends each field, also the ones that did not change.
+    with_the_same_id = transaction_service.update(
+        stored_grace, account_of_ada.id, created.id, TransactionUpdate(amount=880, category_id=of_ada.id)
+    )
+
+    assert without_the_field.category == with_the_same_id.category == created.category
+    assert [(row.amount, row.category_id) for row in rows_of(session, account_of_ada)] == [(880, of_ada.id)]
+
+
+def test_a_writer_can_remove_the_category_of_a_different_member_or_set_one_of_their_own(
+    transaction_service: TransactionService,
+    stored_ada: User,
+    stored_grace: User,
+    account_of_ada: Account,
+    add_member: Callable[[Account, User, AccountRole], AccountMember],
+    add_category: Callable[[User, str, CategoryKind], Category],
+) -> None:
+    add_member(account_of_ada, stored_grace, AccountRole.WRITER)
+    of_ada = add_category(stored_ada, "Food", CategoryKind.EXPENSE)
+    of_grace = add_category(stored_grace, "Eating", CategoryKind.EXPENSE)
+    first = transaction_service.create(stored_ada, account_of_ada.id, new_transaction(category=of_ada))
+    second = transaction_service.create(stored_ada, account_of_ada.id, new_transaction(category=of_ada))
+
+    removed = transaction_service.update(stored_grace, account_of_ada.id, first.id, TransactionUpdate(category_id=None))
+    own = transaction_service.update(
+        stored_grace, account_of_ada.id, second.id, TransactionUpdate(category_id=of_grace.id)
+    )
+
+    assert removed.category is None
+    assert own.category == TransactionCategoryPublic(id=of_grace.id, name="Eating", parent_name=None)
+
+
+def test_a_writer_cannot_set_a_different_category_of_a_different_member(
+    session: Session,
+    transaction_service: TransactionService,
+    stored_ada: User,
+    stored_grace: User,
+    account_of_ada: Account,
+    add_member: Callable[[Account, User, AccountRole], AccountMember],
+    add_category: Callable[[User, str, CategoryKind], Category],
+) -> None:
+    add_member(account_of_ada, stored_grace, AccountRole.WRITER)
+    food = add_category(stored_ada, "Food", CategoryKind.EXPENSE)
+    leisure = add_category(stored_ada, "Leisure", CategoryKind.EXPENSE)
+    created = transaction_service.create(stored_ada, account_of_ada.id, new_transaction(category=food))
+
+    # The writer can keep the category that the transaction has, but not take a second one of that member.
+    with pytest.raises(TransactionCategoryNotOwnError):
+        transaction_service.update(
+            stored_grace, account_of_ada.id, created.id, TransactionUpdate(category_id=leisure.id)
+        )
+
+    assert [row.category_id for row in rows_of(session, account_of_ada)] == [food.id]
+
+
+def test_update_refuses_a_category_that_does_not_exist(
+    session: Session, transaction_service: TransactionService, stored_ada: User, account_of_ada: Account
+) -> None:
+    created = transaction_service.create(stored_ada, account_of_ada.id, new_transaction())
+
+    with pytest.raises(TransactionCategoryNotOwnError):
+        transaction_service.update(
+            stored_ada, account_of_ada.id, created.id, TransactionUpdate(amount=990, category_id=uuid.uuid4())
+        )
+
+    # The amount of the refused change is not there.
+    assert [(row.amount, row.category_id) for row in rows_of(session, account_of_ada)] == [(1250, None)]
+
+
+def test_update_refuses_a_category_with_a_different_kind_than_the_transaction(
+    session: Session,
+    transaction_service: TransactionService,
+    stored_ada: User,
+    account_of_ada: Account,
+    add_category: Callable[[User, str, CategoryKind], Category],
+) -> None:
+    salary = add_category(stored_ada, "Salary", CategoryKind.INCOME)
+    created = transaction_service.create(stored_ada, account_of_ada.id, new_transaction())
+
+    with pytest.raises(TransactionCategoryKindMismatchError):
+        transaction_service.update(stored_ada, account_of_ada.id, created.id, TransactionUpdate(category_id=salary.id))
+
+    assert [row.category_id for row in rows_of(session, account_of_ada)] == [None]
+
+
+def test_update_refuses_a_category_that_a_parallel_request_removed(
+    session: Session,
+    transaction_service: TransactionService,
+    transaction_service_with_removed_category: TransactionService,
+    stored_ada: User,
+    account_of_ada: Account,
+) -> None:
+    created = transaction_service.create(stored_ada, account_of_ada.id, new_transaction())
+
+    # The search of this service finds the category, and then the database has no row for it.
+    with pytest.raises(TransactionCategoryNotOwnError):
+        transaction_service_with_removed_category.update(
+            stored_ada, account_of_ada.id, created.id, TransactionUpdate(amount=990, category_id=uuid.uuid4())
+        )
+
+    assert [(row.amount, row.category_id) for row in rows_of(session, account_of_ada)] == [(1250, None)]
+    # The session is not broken, so the service works after the refusal.
+    assert (
+        transaction_service.update(stored_ada, account_of_ada.id, created.id, TransactionUpdate(amount=990)).amount
+        == 990
+    )
+
+
+def test_update_does_not_hide_a_refusal_of_the_database_with_a_different_cause(
+    transaction_service: TransactionService, stored_ada: User, account_of_ada: Account
+) -> None:
+    created = transaction_service.create(stored_ada, account_of_ada.id, new_transaction())
+    # This value did not go through the checks of the model. The database refuses the amount.
+    negative = TransactionUpdate.model_construct(amount=-5)
+    negative.__pydantic_fields_set__ = {"amount"}
+
+    with pytest.raises(IntegrityError, match="ck_transaction_amount_positive"):
+        transaction_service.update(stored_ada, account_of_ada.id, created.id, negative)
+
+
+def test_update_refuses_a_reader(
+    session: Session,
+    transaction_service: TransactionService,
+    stored_ada: User,
+    stored_grace: User,
+    account_of_ada: Account,
+    add_member: Callable[[Account, User, AccountRole], AccountMember],
+) -> None:
+    add_member(account_of_ada, stored_grace, AccountRole.READER)
+    created = transaction_service.create(stored_ada, account_of_ada.id, new_transaction())
+
+    with pytest.raises(AccountActionForbiddenError):
+        transaction_service.update(stored_grace, account_of_ada.id, created.id, TransactionUpdate(amount=990))
+
+    assert amounts_of(session, account_of_ada) == [1250]
+
+
+def test_update_refuses_a_person_who_is_not_a_member(
+    session: Session,
+    transaction_service: TransactionService,
+    stored_ada: User,
+    stored_grace: User,
+    account_of_ada: Account,
+) -> None:
+    created = transaction_service.create(stored_ada, account_of_ada.id, new_transaction())
+
+    with pytest.raises(AccountNotFoundError):
+        transaction_service.update(stored_grace, account_of_ada.id, created.id, TransactionUpdate(amount=990))
+
+    assert amounts_of(session, account_of_ada) == [1250]
+
+
+def test_update_refuses_a_transaction_that_does_not_exist(
+    transaction_service: TransactionService, stored_ada: User, account_of_ada: Account
+) -> None:
+    with pytest.raises(TransactionNotFoundError):
+        transaction_service.update(stored_ada, account_of_ada.id, uuid.uuid4(), TransactionUpdate(amount=990))
+
+
+def test_delete_removes_the_transaction_and_keeps_the_others(
+    session: Session, transaction_service: TransactionService, stored_ada: User, account_of_ada: Account
+) -> None:
+    lunch = transaction_service.create(stored_ada, account_of_ada.id, new_transaction(amount=1250))
+    transaction_service.create(stored_ada, account_of_ada.id, new_transaction(amount=990))
+
+    transaction_service.delete(stored_ada, account_of_ada.id, lunch.id)
+
+    assert amounts_of(session, account_of_ada) == [990]
+    with pytest.raises(TransactionNotFoundError):
+        transaction_service.get(stored_ada, account_of_ada.id, lunch.id)
+
+
+def test_the_service_commits_the_delete(
+    session: Session, transaction_service: TransactionService, stored_ada: User, account_of_ada: Account
+) -> None:
+    created = transaction_service.create(stored_ada, account_of_ada.id, new_transaction())
+
+    transaction_service.delete(stored_ada, account_of_ada.id, created.id)
+
+    # A rollback removes only the changes after the last commit.
+    session.rollback()
+    assert amounts_of(session, account_of_ada) == []
+
+
+def test_a_writer_can_delete_a_transaction_of_a_different_member(
+    session: Session,
+    transaction_service: TransactionService,
+    stored_ada: User,
+    stored_grace: User,
+    account_of_ada: Account,
+    add_member: Callable[[Account, User, AccountRole], AccountMember],
+) -> None:
+    add_member(account_of_ada, stored_grace, AccountRole.WRITER)
+    created = transaction_service.create(stored_ada, account_of_ada.id, new_transaction())
+
+    transaction_service.delete(stored_grace, account_of_ada.id, created.id)
+
+    assert amounts_of(session, account_of_ada) == []
+
+
+def test_delete_refuses_a_reader(
+    session: Session,
+    transaction_service: TransactionService,
+    stored_ada: User,
+    stored_grace: User,
+    account_of_ada: Account,
+    add_member: Callable[[Account, User, AccountRole], AccountMember],
+) -> None:
+    add_member(account_of_ada, stored_grace, AccountRole.READER)
+    created = transaction_service.create(stored_ada, account_of_ada.id, new_transaction())
+
+    with pytest.raises(AccountActionForbiddenError):
+        transaction_service.delete(stored_grace, account_of_ada.id, created.id)
+
+    assert amounts_of(session, account_of_ada) == [1250]
+
+
+def test_delete_refuses_a_person_who_is_not_a_member(
+    session: Session,
+    transaction_service: TransactionService,
+    stored_ada: User,
+    stored_grace: User,
+    account_of_ada: Account,
+) -> None:
+    created = transaction_service.create(stored_ada, account_of_ada.id, new_transaction())
+
+    with pytest.raises(AccountNotFoundError):
+        transaction_service.delete(stored_grace, account_of_ada.id, created.id)
+
+    assert amounts_of(session, account_of_ada) == [1250]
+
+
+def test_delete_refuses_a_transaction_that_does_not_exist(
+    transaction_service: TransactionService, stored_ada: User, account_of_ada: Account
+) -> None:
+    with pytest.raises(TransactionNotFoundError):
+        transaction_service.delete(stored_ada, account_of_ada.id, uuid.uuid4())
