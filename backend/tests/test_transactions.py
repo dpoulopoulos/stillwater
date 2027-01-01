@@ -65,7 +65,7 @@ def test_a_writer_records_an_expense_with_a_category_and_reads_it_back_with_the_
     assert read.json()["category"] == {"id": groceries, "name": "Groceries", "parent_name": "Nutrition"}
 
 
-def test_a_transaction_in_an_answer_has_only_its_ten_fields(
+def test_a_transaction_in_an_answer_has_only_its_thirteen_fields(
     browser: TestClient, sign_in: Callable[[], httpx2.Response]
 ) -> None:
     sign_in()
@@ -86,6 +86,10 @@ def test_a_transaction_in_an_answer_has_only_its_ten_fields(
         "date": "2027-01-15",
         "description": "Lunch",
         "category": None,
+        # Only a transfer has these three values.
+        "counter_account_id": None,
+        "counter_account_name": None,
+        "counter_amount": None,
         "created_by": me["id"],
     }
 

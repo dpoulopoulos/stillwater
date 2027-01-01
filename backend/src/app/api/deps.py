@@ -116,10 +116,11 @@ def get_transaction_service(
     session: SessionDep,
     transaction_repository: TransactionRepositoryDep,
     category_repository: CategoryRepositoryDep,
+    account_repository: AccountRepositoryDep,
     account_service: AccountServiceDep,
 ) -> TransactionService:
     """Give a transaction service that uses the session of the request."""
-    return TransactionService(session, transaction_repository, category_repository, account_service)
+    return TransactionService(session, transaction_repository, category_repository, account_repository, account_service)
 
 
 TransactionServiceDep = Annotated[TransactionService, Depends(get_transaction_service)]
