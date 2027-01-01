@@ -1,6 +1,7 @@
 import datetime
 import uuid
 from collections.abc import Callable
+from typing import Any
 
 import pytest
 from sqlalchemy import delete
@@ -28,6 +29,8 @@ from app.models.transaction import (
     TransactionCategoryPublic,
     TransactionCreate,
     TransactionKind,
+    TransactionPage,
+    TransactionQuery,
     TransactionUpdate,
 )
 from app.models.user import User
@@ -58,6 +61,11 @@ def new_transfer_to(counter: Account, amount: int = 5000, arrives_as: int | None
     return TransactionCreate(
         kind="transfer", amount=amount, date=DAY, counter_account_id=counter.id, counter_amount=arrives_as
     )
+
+
+def query_of(**values: Any) -> TransactionQuery:
+    """Give the filters and the page of a list, as a client sends them, for example with `to`."""
+    return TransactionQuery.model_validate(values)
 
 
 def rows_of(session: Session, account: Account) -> list[Transaction]:
@@ -1394,3 +1402,231 @@ def test_create_does_not_hide_a_refusal_of_the_database_for_a_transfer_with_a_di
 
     with pytest.raises(IntegrityError, match="ck_transaction_description_length"):
         transaction_service.create(stored_ada, account_of_ada.id, too_long)
+
+
+def test_the_list_of_a_person_with_no_transactions_is_an_empty_page(
+    transaction_service: TransactionService, stored_ada: User, account_of_ada: Account
+) -> None:
+    assert transaction_service.list_for_user(stored_ada, query_of()) == TransactionPage(items=[], total=0)
+
+
+def test_the_list_has_each_transaction_as_get_gives_it_from_the_newest(
+    transaction_service: TransactionService,
+    stored_ada: User,
+    account_of_ada: Account,
+    savings_of_ada: Account,
+    dollars_of_ada: Account,
+    add_category: Callable[[User, str, CategoryKind], Category],
+    add_child: Callable[[Category, str], Category],
+    record: Callable[..., Transaction],
+) -> None:
+    food = add_category(stored_ada, "Food", CategoryKind.EXPENSE)
+    day = datetime.date(2027, 1, 20)
+    recorded = [
+        record(account_of_ada, TransactionKind.EXPENSE, 100, category=add_child(food, "Groceries"), on=day),
+        record(savings_of_ada, TransactionKind.EXPENSE, 200, category=food, description="Snack"),
+        record(account_of_ada, TransactionKind.INCOME, 300, on=datetime.date(2027, 1, 10)),
+        record(account_of_ada, TransactionKind.TRANSFER, 400, to=savings_of_ada, on=datetime.date(2027, 1, 9)),
+        record(dollars_of_ada, TransactionKind.TRANSFER, 500, to=account_of_ada, arrives_as=450, on=DAY.replace(day=8)),
+    ]
+
+    page = transaction_service.list_for_user(stored_ada, query_of())
+
+    assert page.items == [transaction_service.get(stored_ada, each.account_id, each.id) for each in recorded]
+    assert page.total == 5
+    assert [item.currency for item in page.items] == ["EUR", "EUR", "EUR", "EUR", "USD"]
+    assert [item.category for item in page.items[:3]] == [
+        TransactionCategoryPublic(id=recorded[0].category_id, name="Groceries", parent_name="Food"),
+        TransactionCategoryPublic(id=food.id, name="Food", parent_name=None),
+        None,
+    ]
+    assert [item.counter_account_name for item in page.items] == [None, None, None, "Rainy day", "Everyday"]
+
+
+def test_the_list_has_the_transactions_of_each_account_where_the_person_is_a_member_and_of_no_other_account(
+    transaction_service: TransactionService,
+    stored_ada: User,
+    stored_grace: User,
+    account_of_ada: Account,
+    savings_of_ada: Account,
+    dollars: Account,
+    add_member: Callable[[Account, User, AccountRole], AccountMember],
+    record: Callable[..., Transaction],
+) -> None:
+    add_member(dollars, stored_grace, AccountRole.OWNER)
+    add_member(savings_of_ada, stored_grace, AccountRole.READER)
+    of_ada = record(account_of_ada, TransactionKind.EXPENSE, 100, on=datetime.date(2027, 1, 3))
+    shared = record(savings_of_ada, TransactionKind.EXPENSE, 200, on=datetime.date(2027, 1, 2))
+    of_grace = record(dollars, TransactionKind.EXPENSE, 300, on=datetime.date(2027, 1, 1))
+
+    for_ada = transaction_service.list_for_user(stored_ada, query_of())
+    for_grace = transaction_service.list_for_user(stored_grace, query_of())
+
+    assert ([item.id for item in for_ada.items], for_ada.total) == ([of_ada.id, shared.id], 2)
+    assert ([item.id for item in for_grace.items], for_grace.total) == ([shared.id, of_grace.id], 2)
+
+
+@pytest.mark.parametrize("role", AccountRole)
+def test_the_list_has_the_transactions_of_a_shared_account_for_a_member_with_each_role(
+    transaction_service: TransactionService,
+    stored_grace: User,
+    account_of_ada: Account,
+    add_member: Callable[[Account, User, AccountRole], AccountMember],
+    record: Callable[..., Transaction],
+    role: AccountRole,
+) -> None:
+    add_member(account_of_ada, stored_grace, role)
+    lunch = record(account_of_ada, TransactionKind.EXPENSE, 100)
+
+    page = transaction_service.list_for_user(stored_grace, query_of())
+
+    assert ([item.id for item in page.items], page.total) == ([lunch.id], 1)
+
+
+def test_the_list_has_a_transfer_between_two_accounts_of_the_person_one_time(
+    transaction_service: TransactionService, stored_ada: User, savings_of_ada: Account, transfer_of_ada: Transaction
+) -> None:
+    page = transaction_service.list_for_user(stored_ada, query_of())
+
+    assert page.total == 1
+    (transfer,) = page.items
+    assert (transfer.id, transfer.account_id) == (transfer_of_ada.id, transfer_of_ada.account_id)
+    assert (transfer.counter_account_id, transfer.counter_account_name) == (savings_of_ada.id, "Rainy day")
+
+
+@pytest.mark.parametrize("role", AccountRole)
+def test_the_list_of_a_member_of_only_the_counter_account_has_the_transfer(
+    transaction_service: TransactionService,
+    stored_grace: User,
+    account_of_ada: Account,
+    savings_of_ada: Account,
+    transfer_of_ada: Transaction,
+    add_member: Callable[[Account, User, AccountRole], AccountMember],
+    role: AccountRole,
+) -> None:
+    add_member(savings_of_ada, stored_grace, role)
+
+    page = transaction_service.list_for_user(stored_grace, query_of())
+
+    # The answer is the same as the one that the person reads through the counter account.
+    assert page.items == [transaction_service.get(stored_grace, savings_of_ada.id, transfer_of_ada.id)]
+    assert (page.items[0].account_id, page.items[0].counter_account_name) == (account_of_ada.id, "Rainy day")
+
+
+@pytest.mark.parametrize("role", AccountRole)
+def test_the_list_does_not_tell_the_name_of_a_counter_account_that_the_person_cannot_see(
+    transaction_service: TransactionService,
+    stored_grace: User,
+    account_of_ada: Account,
+    savings_of_ada: Account,
+    transfer_of_ada: Transaction,
+    add_member: Callable[[Account, User, AccountRole], AccountMember],
+    role: AccountRole,
+) -> None:
+    add_member(account_of_ada, stored_grace, role)
+
+    page = transaction_service.list_for_user(stored_grace, query_of())
+
+    assert page.items == [transaction_service.get(stored_grace, account_of_ada.id, transfer_of_ada.id)]
+    assert (page.items[0].counter_account_id, page.items[0].counter_account_name) == (savings_of_ada.id, None)
+
+
+def test_the_list_obeys_the_filters_and_the_page_of_the_query(
+    transaction_service: TransactionService,
+    stored_ada: User,
+    account_of_ada: Account,
+    savings_of_ada: Account,
+    record: Callable[..., Transaction],
+) -> None:
+    markets = [
+        record(
+            account_of_ada, TransactionKind.EXPENSE, 100 + number, description="Market", on=DAY.replace(day=20 - number)
+        )
+        for number in range(5)
+    ]
+    record(account_of_ada, TransactionKind.EXPENSE, 100, description="Bus")
+    record(account_of_ada, TransactionKind.INCOME, 100, description="Market refund")
+    record(savings_of_ada, TransactionKind.EXPENSE, 100, description="Market")
+
+    page = transaction_service.list_for_user(
+        stored_ada, query_of(account_id=account_of_ada.id, kind="expense", q="market", limit=2, offset=2)
+    )
+
+    assert [item.id for item in page.items] == [markets[2].id, markets[3].id]
+    # The total counts all the transactions that match the filters, and not only the page.
+    assert page.total == 5
+
+
+def test_the_list_refuses_the_filter_of_an_account_where_the_person_is_not_a_member(
+    transaction_service: TransactionService,
+    stored_ada: User,
+    stored_grace: User,
+    account_of_ada: Account,
+    savings: Account,
+    add_member: Callable[[Account, User, AccountRole], AccountMember],
+    record: Callable[..., Transaction],
+) -> None:
+    add_member(savings, stored_grace, AccountRole.OWNER)
+    # The person sees this transfer through their own account. The counter account stays closed.
+    record(account_of_ada, TransactionKind.TRANSFER, 100, to=savings)
+
+    with pytest.raises(AccountNotFoundError):
+        transaction_service.list_for_user(stored_ada, query_of(account_id=savings.id))
+
+
+def test_the_list_refuses_the_filter_of_an_account_that_does_not_exist(
+    transaction_service: TransactionService, stored_ada: User, account_of_ada: Account
+) -> None:
+    with pytest.raises(AccountNotFoundError):
+        transaction_service.list_for_user(stored_ada, query_of(account_id=uuid.uuid4()))
+
+
+@pytest.mark.parametrize("role", AccountRole)
+def test_the_filter_of_a_shared_account_gives_its_transactions_to_a_member_with_each_role(
+    transaction_service: TransactionService,
+    stored_grace: User,
+    account_of_ada: Account,
+    savings: Account,
+    add_member: Callable[[Account, User, AccountRole], AccountMember],
+    record: Callable[..., Transaction],
+    role: AccountRole,
+) -> None:
+    add_member(account_of_ada, stored_grace, role)
+    add_member(savings, stored_grace, AccountRole.OWNER)
+    shared = record(account_of_ada, TransactionKind.EXPENSE, 100)
+    record(savings, TransactionKind.EXPENSE, 200)
+
+    page = transaction_service.list_for_user(stored_grace, query_of(account_id=account_of_ada.id))
+
+    assert ([item.id for item in page.items], page.total) == ([shared.id], 1)
+
+
+def test_the_list_needs_the_same_number_of_queries_for_many_accounts_and_many_transactions(
+    transaction_service: TransactionService,
+    stored_ada: User,
+    account_of_ada: Account,
+    savings_of_ada: Account,
+    dollars_of_ada: Account,
+    add_category: Callable[[User, str, CategoryKind], Category],
+    add_child: Callable[[Category, str], Category],
+    record: Callable[..., Transaction],
+    count_queries: Callable[[], int],
+) -> None:
+    food = add_category(stored_ada, "Food", CategoryKind.EXPENSE)
+    for number, category in enumerate([food, add_child(food, "Groceries"), add_child(food, "Restaurants"), None]):
+        record(account_of_ada, TransactionKind.EXPENSE, 100 + number, category=category)
+        record(savings_of_ada, TransactionKind.EXPENSE, 200 + number, category=category)
+        record(account_of_ada, TransactionKind.TRANSFER, 300 + number, to=dollars_of_ada, arrives_as=330)
+    before = count_queries()
+
+    page = transaction_service.list_for_user(stored_ada, query_of())
+
+    # One query gives the page, and one query counts. No query is for one account or for one transaction.
+    assert count_queries() - before == 2
+    assert (len(page.items), page.total) == (12, 12)
+    before = count_queries()
+
+    transaction_service.list_for_user(stored_ada, query_of(account_id=account_of_ada.id))
+
+    # One more query checks the account of the filter.
+    assert count_queries() - before == 3
