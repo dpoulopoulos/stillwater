@@ -2,7 +2,7 @@ import uuid
 from collections.abc import Collection
 
 import sqlalchemy as sa
-from sqlalchemy import case, func, union_all
+from sqlalchemy import case, func, or_, union_all
 from sqlmodel import Session, col, select
 
 from app.models.transaction import Transaction, TransactionKind
@@ -52,7 +52,10 @@ class TransactionRepository(BaseRepository[Transaction]):
         """Give the transaction with this ID, or `None` when the account has no transaction with this ID.
 
         The answer is also `None` for the transaction of a different account. A transfer is a
-        transaction of the account that the money leaves, and not of its counter account.
+        transaction of its two accounts: the account that the money leaves, and the counter account.
         """
-        statement = select(Transaction).where(Transaction.id == transaction_id, Transaction.account_id == account_id)
+        statement = select(Transaction).where(
+            Transaction.id == transaction_id,
+            or_(col(Transaction.account_id) == account_id, col(Transaction.counter_account_id) == account_id),
+        )
         return self.session.exec(statement).first()

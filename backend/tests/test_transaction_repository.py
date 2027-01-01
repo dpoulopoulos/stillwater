@@ -158,14 +158,24 @@ def test_get_by_id_and_account_gives_nothing_for_the_transaction_of_a_different_
     assert repository.get_by_id_and_account(expense.id, savings.id) is None
 
 
-def test_get_by_id_and_account_gives_nothing_for_the_counter_account_of_a_transfer(
-    session: Session, savings: Account, new_transfer: Transaction
+def test_get_by_id_and_account_gives_a_transfer_for_each_of_its_two_accounts(
+    session: Session, account: Account, savings: Account, new_transfer: Transaction
 ) -> None:
     repository = TransactionRepository(session)
     transfer = repository.save(new_transfer)
 
-    # A transfer is a transaction of the account that the money leaves.
-    assert repository.get_by_id_and_account(transfer.id, savings.id) is None
+    # A transfer is a transaction of the account that the money leaves, and of its counter account.
+    assert repository.get_by_id_and_account(transfer.id, account.id) == transfer
+    assert repository.get_by_id_and_account(transfer.id, savings.id) == transfer
+
+
+def test_get_by_id_and_account_gives_nothing_for_a_transfer_between_two_different_accounts(
+    session: Session, dollars: Account, new_transfer: Transaction
+) -> None:
+    repository = TransactionRepository(session)
+    transfer = repository.save(new_transfer)
+
+    assert repository.get_by_id_and_account(transfer.id, dollars.id) is None
 
 
 def test_get_by_id_and_account_gives_nothing_for_an_id_that_no_transaction_has(

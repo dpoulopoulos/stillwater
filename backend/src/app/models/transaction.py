@@ -165,19 +165,31 @@ class TransactionCategoryPublic(BaseModel):
 
 
 class TransactionPublic(BaseModel):
-    """What a client learns about one transaction."""
+    """What a client learns about one transaction.
+
+    A transfer is the same from each of its two accounts: `account_id` is always the account that the
+    money leaves, and `counter_account_id` is always the account that receives it.
+    """
 
     id: uuid.UUID
     account_id: uuid.UUID
     kind: TransactionKind
-    # A count of minor units with no sign. The kind gives the direction of the money.
+    # A count of minor units with no sign. The kind gives the direction of the money. The money of a
+    # transfer leaves the account in `account_id`.
     amount: int
-    # The currency of the account. The amount is in this currency.
+    # The currency of the account in `account_id`. The amount is in this currency.
     currency: str
     date: datetime.date
     description: str | None
     # Empty for a transaction with no category.
     category: TransactionCategoryPublic | None
+    # The account that receives a transfer. Empty for an expense and for an income.
+    counter_account_id: uuid.UUID | None
+    # Empty also for a person who is not a member of the counter account.
+    counter_account_name: str | None
+    # The amount that the counter account receives, in its own currency. Only a transfer between two
+    # currencies has one. With no counter amount, the counter account receives the amount.
+    counter_amount: int | None
     # The ID of the user who recorded the transaction.
     created_by: uuid.UUID
     created_at: datetime.datetime

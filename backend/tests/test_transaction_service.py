@@ -13,6 +13,7 @@ from app.exceptions import (
     TransactionCategoryKindMismatchError,
     TransactionCategoryNotOwnError,
     TransactionNotFoundError,
+    TransferAccountForbiddenError,
 )
 from app.models.account import Account, AccountMember, AccountRole
 from app.models.category import Category, CategoryKind
@@ -793,3 +794,226 @@ def test_delete_refuses_a_transaction_that_does_not_exist(
 ) -> None:
     with pytest.raises(TransactionNotFoundError):
         transaction_service.delete(stored_ada, account_of_ada.id, uuid.uuid4())
+
+
+def test_an_expense_in_an_answer_has_no_counter_account_and_no_counter_amount(
+    transaction_service: TransactionService, stored_ada: User, account_of_ada: Account
+) -> None:
+    created = transaction_service.create(stored_ada, account_of_ada.id, new_transaction())
+
+    assert (created.counter_account_id, created.counter_account_name, created.counter_amount) == (None, None, None)
+
+
+def test_get_gives_a_transfer_with_its_counter_account(
+    transaction_service: TransactionService,
+    stored_ada: User,
+    account_of_ada: Account,
+    savings_of_ada: Account,
+    transfer_of_ada: Transaction,
+) -> None:
+    transfer = transaction_service.get(stored_ada, account_of_ada.id, transfer_of_ada.id)
+
+    assert (transfer.id, transfer.kind, transfer.category) == (transfer_of_ada.id, TransactionKind.TRANSFER, None)
+    assert (transfer.account_id, transfer.amount, transfer.currency) == (account_of_ada.id, 5000, "EUR")
+    assert (transfer.counter_account_id, transfer.counter_account_name) == (savings_of_ada.id, "Rainy day")
+    # The two accounts have the same currency, so the counter account receives the amount.
+    assert transfer.counter_amount is None
+
+
+def test_get_gives_the_same_transfer_through_its_counter_account(
+    transaction_service: TransactionService,
+    stored_ada: User,
+    account_of_ada: Account,
+    savings_of_ada: Account,
+    transfer_of_ada: Transaction,
+) -> None:
+    through_the_counter_account = transaction_service.get(stored_ada, savings_of_ada.id, transfer_of_ada.id)
+
+    # The account that the money leaves is the same in the two answers, and so is the counter account.
+    assert through_the_counter_account == transaction_service.get(stored_ada, account_of_ada.id, transfer_of_ada.id)
+    assert through_the_counter_account.account_id == account_of_ada.id
+
+
+def test_a_transfer_between_two_currencies_has_the_two_amounts_and_the_currency_of_the_first_one(
+    transaction_service: TransactionService,
+    stored_ada: User,
+    account_of_ada: Account,
+    dollars_of_ada: Account,
+    transfer_to_dollars: Transaction,
+) -> None:
+    for path_account in (account_of_ada, dollars_of_ada):
+        transfer = transaction_service.get(stored_ada, path_account.id, transfer_to_dollars.id)
+
+        # The currency is the one of the account that the money leaves, also through the counter account.
+        assert (transfer.amount, transfer.currency, transfer.counter_amount) == (5000, "EUR", 5400)
+        assert (transfer.counter_account_id, transfer.counter_account_name) == (dollars_of_ada.id, "Travel")
+
+
+@pytest.mark.parametrize("role", AccountRole)
+def test_a_member_of_only_the_counter_account_reads_the_transfer(
+    transaction_service: TransactionService,
+    stored_grace: User,
+    account_of_ada: Account,
+    savings_of_ada: Account,
+    transfer_of_ada: Transaction,
+    add_member: Callable[[Account, User, AccountRole], AccountMember],
+    role: AccountRole,
+) -> None:
+    add_member(savings_of_ada, stored_grace, role)
+
+    transfer = transaction_service.get(stored_grace, savings_of_ada.id, transfer_of_ada.id)
+
+    assert (transfer.id, transfer.account_id, transfer.amount) == (transfer_of_ada.id, account_of_ada.id, 5000)
+    # The person is a member of the counter account, so its name is there.
+    assert (transfer.counter_account_id, transfer.counter_account_name) == (savings_of_ada.id, "Rainy day")
+    # The account that the money leaves stays closed for the person.
+    with pytest.raises(AccountNotFoundError):
+        transaction_service.get(stored_grace, account_of_ada.id, transfer_of_ada.id)
+
+
+@pytest.mark.parametrize("role", AccountRole)
+def test_a_person_who_cannot_see_the_counter_account_does_not_learn_its_name(
+    transaction_service: TransactionService,
+    stored_grace: User,
+    account_of_ada: Account,
+    savings_of_ada: Account,
+    transfer_of_ada: Transaction,
+    add_member: Callable[[Account, User, AccountRole], AccountMember],
+    role: AccountRole,
+) -> None:
+    add_member(account_of_ada, stored_grace, role)
+
+    transfer = transaction_service.get(stored_grace, account_of_ada.id, transfer_of_ada.id)
+
+    assert (transfer.id, transfer.amount, transfer.currency) == (transfer_of_ada.id, 5000, "EUR")
+    assert (transfer.counter_account_id, transfer.counter_account_name) == (savings_of_ada.id, None)
+
+
+def test_a_transfer_is_not_a_transaction_of_a_third_account(
+    transaction_service: TransactionService, stored_ada: User, dollars_of_ada: Account, transfer_of_ada: Transaction
+) -> None:
+    with pytest.raises(TransactionNotFoundError):
+        transaction_service.get(stored_ada, dollars_of_ada.id, transfer_of_ada.id)
+
+
+@pytest.mark.parametrize("through", ["account_of_ada", "savings_of_ada"])
+def test_a_writer_of_the_two_accounts_changes_a_transfer_through_each_of_them(
+    request: pytest.FixtureRequest,
+    session: Session,
+    transaction_service: TransactionService,
+    stored_grace: User,
+    account_of_ada: Account,
+    savings_of_ada: Account,
+    transfer_of_ada: Transaction,
+    add_member: Callable[[Account, User, AccountRole], AccountMember],
+    through: str,
+) -> None:
+    add_member(account_of_ada, stored_grace, AccountRole.WRITER)
+    add_member(savings_of_ada, stored_grace, AccountRole.WRITER)
+    path_account: Account = request.getfixturevalue(through)
+
+    changed = transaction_service.update(
+        stored_grace, path_account.id, transfer_of_ada.id, TransactionUpdate(amount=7500, description="Rainy days")
+    )
+
+    assert (changed.amount, changed.description) == (7500, "Rainy days")
+    # The two accounts of the transfer do not change, and the answer is the same through each account.
+    assert (changed.account_id, changed.counter_account_id) == (account_of_ada.id, savings_of_ada.id)
+    assert changed.counter_account_name == "Rainy day"
+    assert [(row.amount, row.description) for row in rows_of(session, account_of_ada)] == [(7500, "Rainy days")]
+
+
+@pytest.mark.parametrize("through", ["account_of_ada", "savings_of_ada"])
+def test_a_writer_of_the_two_accounts_removes_a_transfer_through_each_of_them(
+    request: pytest.FixtureRequest,
+    session: Session,
+    transaction_service: TransactionService,
+    stored_grace: User,
+    account_of_ada: Account,
+    savings_of_ada: Account,
+    transfer_of_ada: Transaction,
+    add_member: Callable[[Account, User, AccountRole], AccountMember],
+    through: str,
+) -> None:
+    add_member(account_of_ada, stored_grace, AccountRole.WRITER)
+    add_member(savings_of_ada, stored_grace, AccountRole.WRITER)
+    path_account: Account = request.getfixturevalue(through)
+
+    transaction_service.delete(stored_grace, path_account.id, transfer_of_ada.id)
+
+    assert amounts_of(session, account_of_ada) == []
+
+
+@pytest.mark.parametrize(
+    ("writes_in", "role_in_the_second"),
+    [
+        ("account_of_ada", AccountRole.READER),
+        ("account_of_ada", None),
+        ("savings_of_ada", AccountRole.READER),
+        ("savings_of_ada", None),
+    ],
+)
+def test_a_person_with_no_right_to_write_in_the_second_account_cannot_change_or_remove_a_transfer(
+    request: pytest.FixtureRequest,
+    session: Session,
+    transaction_service: TransactionService,
+    stored_grace: User,
+    account_of_ada: Account,
+    savings_of_ada: Account,
+    transfer_of_ada: Transaction,
+    add_member: Callable[[Account, User, AccountRole], AccountMember],
+    writes_in: str,
+    role_in_the_second: AccountRole | None,
+) -> None:
+    path_account: Account = request.getfixturevalue(writes_in)
+    second = savings_of_ada if path_account is account_of_ada else account_of_ada
+    add_member(path_account, stored_grace, AccountRole.OWNER)
+    if role_in_the_second is not None:
+        add_member(second, stored_grace, role_in_the_second)
+
+    with pytest.raises(TransferAccountForbiddenError):
+        transaction_service.update(stored_grace, path_account.id, transfer_of_ada.id, TransactionUpdate(amount=1))
+    with pytest.raises(TransferAccountForbiddenError):
+        transaction_service.delete(stored_grace, path_account.id, transfer_of_ada.id)
+
+    assert amounts_of(session, account_of_ada) == [5000]
+    # The person can still read the transfer.
+    assert transaction_service.get(stored_grace, path_account.id, transfer_of_ada.id).amount == 5000
+
+
+@pytest.mark.parametrize("through", ["account_of_ada", "savings_of_ada"])
+def test_a_reader_of_the_account_of_the_path_gets_the_refusal_of_that_account_for_a_transfer(
+    request: pytest.FixtureRequest,
+    session: Session,
+    transaction_service: TransactionService,
+    stored_grace: User,
+    account_of_ada: Account,
+    savings_of_ada: Account,
+    transfer_of_ada: Transaction,
+    add_member: Callable[[Account, User, AccountRole], AccountMember],
+    through: str,
+) -> None:
+    path_account: Account = request.getfixturevalue(through)
+    second = savings_of_ada if path_account is account_of_ada else account_of_ada
+    add_member(path_account, stored_grace, AccountRole.READER)
+    add_member(second, stored_grace, AccountRole.OWNER)
+
+    with pytest.raises(AccountActionForbiddenError):
+        transaction_service.update(stored_grace, path_account.id, transfer_of_ada.id, TransactionUpdate(amount=1))
+    with pytest.raises(AccountActionForbiddenError):
+        transaction_service.delete(stored_grace, path_account.id, transfer_of_ada.id)
+
+    assert amounts_of(session, account_of_ada) == [5000]
+
+
+def test_a_transfer_is_not_there_when_a_parallel_request_deleted_its_second_account(
+    transaction_service_with_removed_account: TransactionService,
+    stored_ada: User,
+    account_of_ada: Account,
+    transfer_of_ada: Transaction,
+) -> None:
+    # The delete of an account removes its transfers too. So the answer is the same as after the delete.
+    with pytest.raises(TransactionNotFoundError):
+        transaction_service_with_removed_account.get(stored_ada, account_of_ada.id, transfer_of_ada.id)
+    with pytest.raises(TransactionNotFoundError):
+        transaction_service_with_removed_account.delete(stored_ada, account_of_ada.id, transfer_of_ada.id)

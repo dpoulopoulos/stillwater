@@ -1,4 +1,5 @@
 import uuid
+from dataclasses import dataclass
 
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session
@@ -7,8 +8,9 @@ from app.exceptions import (
     TransactionCategoryKindMismatchError,
     TransactionCategoryNotOwnError,
     TransactionNotFoundError,
+    TransferAccountForbiddenError,
 )
-from app.models.account import Account
+from app.models.account import Account, AccountRole
 from app.models.transaction import (
     Transaction,
     TransactionCategoryPublic,
@@ -18,17 +20,34 @@ from app.models.transaction import (
     TransactionUpdate,
 )
 from app.models.user import User
+from app.repositories.account import AccountRepository
 from app.repositories.category import CategoryRepository
 from app.repositories.transaction import TransactionRepository
-from app.rights import AccountAction
+from app.rights import AccountAction, role_can
 from app.services.account import AccountService
 
 
+@dataclass(frozen=True)
+class _Accounts:
+    """The accounts of one transaction, for the person who asks."""
+
+    # The account in `account_id`. The amount of the transaction is in its currency.
+    own: Account
+    # The account that receives a transfer. `None` for an expense and for an income.
+    counter: Account | None = None
+    # A person who is not a member of the counter account does not learn its name.
+    sees_counter: bool = False
+
+
 class TransactionService:
-    """The rules for the expenses and the incomes of an account. The service commits, and the repositories do not.
+    """The rules for the transactions of an account. The service commits, and the repositories do not.
 
     A transaction belongs to an account. So each method asks the account service first if the person
-    can do the action with the account. This service has no rules for a transfer.
+    can do the action with the account.
+
+    A transfer belongs to two accounts. A person finds it through each of them. To read it, the right
+    in one account is sufficient. To change or remove it, the person needs the right in the two.
+    This service does not record a transfer.
     """
 
     def __init__(
@@ -36,12 +55,15 @@ class TransactionService:
         session: Session,
         transaction_repository: TransactionRepository,
         category_repository: CategoryRepository,
+        account_repository: AccountRepository,
         account_service: AccountService,
     ) -> None:
         self.session = session
         self.transaction_repository = transaction_repository
         # The service only reads the categories: to check the category of a transaction, and to show it.
         self.category_repository = category_repository
+        # The service only reads the accounts: to find the second account of a transfer.
+        self.account_repository = account_repository
         # The account service knows who can read and who can write the data of an account.
         self.account_service = account_service
 
@@ -79,17 +101,20 @@ class TransactionService:
             self._refuse_a_removed_category(user_id, category_id)
             # The cause was not the category.
             raise
-        return self._to_public(transaction, account)
+        return self._to_public(transaction, _Accounts(own=account))
 
     def get(self, user: User, account_id: uuid.UUID, transaction_id: uuid.UUID) -> TransactionPublic:
         """Give a transaction of an account. Each member of the account can read it.
+
+        A transfer is a transaction of its two accounts. So a member of only one of them reads it
+        through that account. The answer is the same through each account.
 
         Raises:
             AccountNotFoundError: If the account does not exist, or if the person is not a member of it.
             TransactionNotFoundError: If the account has no transaction with this ID.
         """
-        account, transaction = self._get_for_action(user, account_id, transaction_id, AccountAction.READ)
-        return self._to_public(transaction, account)
+        transaction, accounts = self._get_for_action(user, account_id, transaction_id, AccountAction.READ)
+        return self._to_public(transaction, accounts)
 
     def update(
         self, user: User, account_id: uuid.UUID, transaction_id: uuid.UUID, transaction_update: TransactionUpdate
@@ -102,14 +127,17 @@ class TransactionService:
         A member with the right to write can change a transaction that a different member recorded. Its
         category then belongs to that member. The person can keep it, remove it, or set one of their own.
 
+        A change of a transfer needs the right to write in its two accounts.
+
         Raises:
             AccountNotFoundError: If the account does not exist, or if the person is not a member of it.
             AccountActionForbiddenError: If the role of the person does not permit a write.
             TransactionNotFoundError: If the account has no transaction with this ID.
+            TransferAccountForbiddenError: If the person cannot write in the second account of a transfer.
             TransactionCategoryNotOwnError: If the person has no category with the ID of the new category.
             TransactionCategoryKindMismatchError: If the kind of the new category is not the kind of the transaction.
         """
-        account, transaction = self._get_for_action(user, account_id, transaction_id, AccountAction.WRITE)
+        transaction, accounts = self._get_for_action(user, account_id, transaction_id, AccountAction.WRITE)
         # The rollback below removes the values of the row from the memory, so read the ID first.
         user_id = user.id
         # Null removes a value, so it is different from a field that the client did not give.
@@ -130,41 +158,73 @@ class TransactionService:
             self._refuse_a_removed_category(user_id, new_category_id)
             # The cause was not the category.
             raise
-        return self._to_public(transaction, account)
+        return self._to_public(transaction, accounts)
 
     def delete(self, user: User, account_id: uuid.UUID, transaction_id: uuid.UUID) -> None:
         """Remove a transaction from an account.
 
         A member with the right to write can remove a transaction that a different member recorded.
+        The removal of a transfer needs the right to write in its two accounts.
 
         Raises:
             AccountNotFoundError: If the account does not exist, or if the person is not a member of it.
             AccountActionForbiddenError: If the role of the person does not permit a write.
             TransactionNotFoundError: If the account has no transaction with this ID.
+            TransferAccountForbiddenError: If the person cannot write in the second account of a transfer.
         """
-        _, transaction = self._get_for_action(user, account_id, transaction_id, AccountAction.WRITE)
+        transaction, _ = self._get_for_action(user, account_id, transaction_id, AccountAction.WRITE)
         self.transaction_repository.delete(transaction)
         self.session.commit()
 
     def _get_for_action(
         self, user: User, account_id: uuid.UUID, transaction_id: uuid.UUID, action: AccountAction
-    ) -> tuple[Account, Transaction]:
-        """Give the transaction and its account, if the person can do the action with the account.
+    ) -> tuple[Transaction, _Accounts]:
+        """Give the transaction and its accounts, if the person can do the action with the transaction.
 
         Each method that reads, changes or removes a transaction starts here. The check of the account
-        comes first. So only a member with the right to do the action learns if a transaction exists.
+        of the path comes first. So only a member with the right to do the action learns if a
+        transaction exists.
+
+        A transfer has two accounts, and the path can have each of them. A read needs the right in the
+        account of the path only. Each other action changes the balance of the two accounts, so it
+        needs the right in the two.
 
         Raises:
             AccountNotFoundError: If the account does not exist, or if the person is not a member of it.
             AccountActionForbiddenError: If the role of the person does not permit the action.
             TransactionNotFoundError: If the account has no transaction with this ID. The cause can be
                 that the transaction is in a different account.
+            TransferAccountForbiddenError: If the action is not a read, and the person cannot do it
+                with the second account of a transfer.
         """
         account, _ = self.account_service.get_for_action(user, account_id, action)
         transaction = self.transaction_repository.get_by_id_and_account(transaction_id, account_id)
         if transaction is None:
             raise TransactionNotFoundError()
-        return account, transaction
+        if transaction.counter_account_id is None:
+            # An expense or an income.
+            return transaction, _Accounts(own=account)
+        # The account of the path is the one that the money leaves, or the one that receives it.
+        leaves_the_path_account = transaction.account_id == account_id
+        second_id = transaction.counter_account_id if leaves_the_path_account else transaction.account_id
+        found = self.account_repository.get_by_id_with_role(second_id, user.id)
+        if found is None:
+            # A parallel request deleted the second account after the read of the transfer. The
+            # transfer went with it.
+            raise TransactionNotFoundError()
+        second, role = found
+        if action != AccountAction.READ and not self._permits(role, action):
+            raise TransferAccountForbiddenError()
+        if leaves_the_path_account:
+            return transaction, _Accounts(
+                own=account, counter=second, sees_counter=self._permits(role, AccountAction.READ)
+            )
+        return transaction, _Accounts(own=second, counter=account, sees_counter=True)
+
+    @staticmethod
+    def _permits(role: AccountRole | None, action: AccountAction) -> bool:
+        """Tell if a person with this role in an account can do the action. `None` is the role of no member."""
+        return role is not None and role_can(role, action)
 
     def _refuse_a_wrong_category(self, user_id: uuid.UUID, category_id: uuid.UUID, kind: TransactionKind) -> None:
         """Refuse a category that a transaction of this kind, from this person, cannot get.
@@ -197,18 +257,25 @@ class TransactionService:
         if category_id is not None and self.category_repository.get_by_id_and_user(category_id, user_id) is None:
             raise TransactionCategoryNotOwnError() from None
 
-    def _to_public(self, transaction: Transaction, account: Account) -> TransactionPublic:
-        """Give the transaction as a client sees it, with the currency of its account and with its category."""
+    def _to_public(self, transaction: Transaction, accounts: _Accounts) -> TransactionPublic:
+        """Give the transaction as a client sees it, with the currency of its account and with its category.
+
+        A transfer also has the name of its counter account, if the person is a member of that account.
+        """
+        counter = accounts.counter
         return TransactionPublic(
             id=transaction.id,
             account_id=transaction.account_id,
             # The database gives the kind as plain text.
             kind=TransactionKind(transaction.kind),
             amount=transaction.amount,
-            currency=account.currency,
+            currency=accounts.own.currency,
             date=transaction.date,
             description=transaction.description,
             category=self._category_to_public(transaction.category_id),
+            counter_account_id=transaction.counter_account_id,
+            counter_account_name=counter.name if counter is not None and accounts.sees_counter else None,
+            counter_amount=transaction.counter_amount,
             created_by=transaction.created_by,
             created_at=transaction.created_at,
         )

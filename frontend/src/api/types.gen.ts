@@ -290,6 +290,9 @@ export type TransactionKind = 'expense' | 'income' | 'transfer';
  * TransactionPublic
  *
  * What a client learns about one transaction.
+ *
+ * A transfer is the same from each of its two accounts: `account_id` is always the account that the
+ * money leaves, and `counter_account_id` is always the account that receives it.
  */
 export type TransactionPublic = {
     /**
@@ -318,6 +321,18 @@ export type TransactionPublic = {
      */
     description: string | null;
     category: TransactionCategoryPublic | null;
+    /**
+     * Counter Account Id
+     */
+    counter_account_id: string | null;
+    /**
+     * Counter Account Name
+     */
+    counter_account_name: string | null;
+    /**
+     * Counter Amount
+     */
+    counter_amount: number | null;
     /**
      * Created By
      */
@@ -1054,7 +1069,7 @@ export type TransactionsCreateErrors = {
      */
     401: unknown;
     /**
-     * The sign-in gave no verified email address, or the role of the person in the account permits no write.
+     * The sign-in gave no verified email address, or the role of the person in the account permits no write. For a transfer, the person needs the right to write in its two accounts.
      */
     403: unknown;
     /**
@@ -1104,7 +1119,7 @@ export type TransactionsDeleteErrors = {
      */
     401: unknown;
     /**
-     * The sign-in gave no verified email address, or the role of the person in the account permits no write.
+     * The sign-in gave no verified email address, or the role of the person in the account permits no write. For a transfer, the person needs the right to write in its two accounts.
      */
     403: unknown;
     /**
@@ -1204,7 +1219,7 @@ export type TransactionsUpdateErrors = {
      */
     401: unknown;
     /**
-     * The sign-in gave no verified email address, or the role of the person in the account permits no write.
+     * The sign-in gave no verified email address, or the role of the person in the account permits no write. For a transfer, the person needs the right to write in its two accounts.
      */
     403: unknown;
     /**

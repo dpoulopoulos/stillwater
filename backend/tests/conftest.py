@@ -59,6 +59,7 @@ from tests.late_account_member_repository import LateAccountMemberRepository
 from tests.late_category_repository import LateCategoryRepository
 from tests.late_user_repository import LateUserRepository
 from tests.meeting_account_member_repository import MeetingAccountMemberRepository
+from tests.removed_account_repository import RemovedAccountRepository
 from tests.removed_category_repository import RemovedCategoryRepository
 from tests.silent_proxy import SilentProxy
 
@@ -439,9 +440,63 @@ def account_of_ada(
 
 
 @pytest.fixture
+def savings_of_ada(
+    savings: Account, stored_ada: StoredUser, add_member: Callable[[Account, StoredUser, AccountRole], AccountMember]
+) -> Account:
+    """Give a test a second account that is in the database, with the first user as its owner.
+
+    It has the same currency as the first one. The `session` fixture removes the rows after the test.
+    """
+    add_member(savings, stored_ada, AccountRole.OWNER)
+    return savings
+
+
+@pytest.fixture
+def dollars_of_ada(
+    dollars: Account, stored_ada: StoredUser, add_member: Callable[[Account, StoredUser, AccountRole], AccountMember]
+) -> Account:
+    """Give a test an account in a second currency that is in the database, with the first user as its owner.
+
+    The `session` fixture removes the rows after the test.
+    """
+    add_member(dollars, stored_ada, AccountRole.OWNER)
+    return dollars
+
+
+@pytest.fixture
+def transfer_of_ada(
+    account_of_ada: Account, savings_of_ada: Account, record: Callable[..., Transaction]
+) -> Transaction:
+    """Give a test a transfer that is in the database: 50.00 from the first account to the second one.
+
+    The first user is the owner of the two accounts, which have the same currency. The `session`
+    fixture removes the rows after the test.
+    """
+    return record(account_of_ada, TransactionKind.TRANSFER, 5000, to=savings_of_ada)
+
+
+@pytest.fixture
+def transfer_to_dollars(
+    account_of_ada: Account, dollars_of_ada: Account, record: Callable[..., Transaction]
+) -> Transaction:
+    """Give a test a transfer between two currencies that is in the database.
+
+    50.00 leaves the first account, and the account in the second currency receives 54.00. The first
+    user is the owner of the two accounts. The `session` fixture removes the rows after the test.
+    """
+    return record(account_of_ada, TransactionKind.TRANSFER, 5000, to=dollars_of_ada, arrives_as=5400)
+
+
+@pytest.fixture
 def transaction_service(session: Session, account_service: AccountService) -> TransactionService:
     """Give a test a transaction service. The `session` fixture removes its rows after the test."""
-    return TransactionService(session, TransactionRepository(session), CategoryRepository(session), account_service)
+    return TransactionService(
+        session,
+        TransactionRepository(session),
+        CategoryRepository(session),
+        AccountRepository(session),
+        account_service,
+    )
 
 
 @pytest.fixture
@@ -451,7 +506,26 @@ def transaction_service_with_removed_category(session: Session, account_service:
     It acts as a request does when a parallel request deletes the category of its transaction.
     """
     return TransactionService(
-        session, TransactionRepository(session), RemovedCategoryRepository(session), account_service
+        session,
+        TransactionRepository(session),
+        RemovedCategoryRepository(session),
+        AccountRepository(session),
+        account_service,
+    )
+
+
+@pytest.fixture
+def transaction_service_with_removed_account(session: Session, account_service: AccountService) -> TransactionService:
+    """Give a test a transaction service that does not find the second account of a transfer.
+
+    It acts as a request does when a parallel request deletes the account after the read of the transfer.
+    """
+    return TransactionService(
+        session,
+        TransactionRepository(session),
+        CategoryRepository(session),
+        RemovedAccountRepository(session),
+        account_service,
     )
 
 

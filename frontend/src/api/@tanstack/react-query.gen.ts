@@ -458,9 +458,13 @@ export const transactionsCreateMutation = (options?: Partial<Options<Transaction
  *
  * An owner and a writer can do this, also for a transaction that a different member recorded.
  *
+ * The path of a transfer can have each of its two accounts. The removal of a transfer needs the
+ * right to write in the two.
+ *
  * The answer is 404 when the account does not exist, and also when the person is not a member of it.
- * The answer is 403 when the person is a reader of the account. The answer is 404, with a different
- * message, when the account has no transaction with this ID.
+ * The answer is 403 when the person is a reader of the account, and when the person cannot write in
+ * the second account of a transfer. The answer is 404, with a different message, when the account
+ * has no transaction with this ID.
  */
 export const transactionsDeleteMutation = (options?: Partial<Options<TransactionsDeleteData>>): UseMutationOptions<TransactionsDeleteResponse, TransactionsDeleteError, Options<TransactionsDeleteData>> => {
     const mutationOptions: UseMutationOptions<TransactionsDeleteResponse, TransactionsDeleteError, Options<TransactionsDeleteData>> = {
@@ -483,9 +487,17 @@ export const transactionsGetQueryKey = (options: Options<TransactionsGetData>) =
  *
  * Return one transaction of an account. Each member of the account can read it.
  *
- * `currency` is the currency of the account. `category` has the name of the category and the name of
- * its parent. Each member sees them, also when the category belongs to a different member.
- * `created_by` is the ID of the user who recorded the transaction.
+ * `currency` is the currency of the account in `account_id`, and `amount` is in this currency.
+ * `category` has the name of the category and the name of its parent. Each member sees them, also
+ * when the category belongs to a different member. `created_by` is the ID of the user who recorded
+ * the transaction.
+ *
+ * A transfer is a transaction of its two accounts, so a member of only one of them reads it through
+ * that account. The answer is the same through each account: `account_id` is the account that the
+ * money leaves, and `counter_account_id` is the account that receives it. `counter_account_name` is
+ * null for a person who is not a member of the counter account. `counter_amount` is the amount that
+ * the counter account receives in its own currency. Only a transfer between two currencies has one.
+ * The three values are null for an expense and for an income.
  *
  * The answer is 404 when the account does not exist, and also when the person is not a member of it.
  * The answer is 404, with a different message, when the account has no transaction with this ID.
@@ -519,9 +531,13 @@ export const transactionsGetOptions = (options: Options<TransactionsGetData>) =>
  * transaction. The category of a transaction that a different member recorded belongs to that
  * member. The person can keep it, remove it with null, or set one of their own.
  *
+ * The path of a transfer can have each of its two accounts. A change of a transfer needs the right
+ * to write in the two.
+ *
  * The answer is 404 when the account does not exist, and also when the person is not a member of it.
- * The answer is 403 when the person is a reader of the account. The answer is 404, with a different
- * message, when the account has no transaction with this ID.
+ * The answer is 403 when the person is a reader of the account, and when the person cannot write in
+ * the second account of a transfer. The answer is 404, with a different message, when the account
+ * has no transaction with this ID.
  */
 export const transactionsUpdateMutation = (options?: Partial<Options<TransactionsUpdateData>>): UseMutationOptions<TransactionsUpdateResponse, TransactionsUpdateError, Options<TransactionsUpdateData>> => {
     const mutationOptions: UseMutationOptions<TransactionsUpdateResponse, TransactionsUpdateError, Options<TransactionsUpdateData>> = {
