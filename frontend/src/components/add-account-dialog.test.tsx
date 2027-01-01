@@ -14,6 +14,8 @@ const rainyDay: AccountPublic = {
   currency: 'EUR',
   created_at: '2026-12-31T10:00:00Z',
   role: 'owner',
+  opening_balance: 0,
+  balance: 0,
 }
 
 /** Put a backend that saves an account in the place of `fetch`. */

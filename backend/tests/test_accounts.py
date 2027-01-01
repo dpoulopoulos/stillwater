@@ -1,6 +1,6 @@
 import uuid
 from collections.abc import Callable
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 import httpx2
 import pytest
@@ -9,6 +9,7 @@ from sqlalchemy import func
 from sqlmodel import Session, select
 
 from app.models.account import Account, AccountMember, AccountRole
+from app.models.transaction import Transaction, TransactionKind
 from app.models.user import User
 
 EVERYDAY = {"name": "Everyday", "type": "current", "currency": "EUR"}
@@ -40,7 +41,7 @@ def test_post_makes_an_account(browser: TestClient, sign_in: Callable[[], httpx2
     assert (row.name, row.type, row.currency) == ("Everyday", "current", "EUR")
 
 
-def test_an_account_in_an_answer_has_only_its_six_fields(
+def test_an_account_in_an_answer_has_only_its_eight_fields(
     browser: TestClient, sign_in: Callable[[], httpx2.Response]
 ) -> None:
     sign_in()
@@ -51,7 +52,14 @@ def test_an_account_in_an_answer_has_only_its_six_fields(
     assert datetime.now(UTC) - created_at < timedelta(minutes=1)
     account_id = account.pop("id")
     assert str(uuid.UUID(account_id)) == account_id
-    assert account == {"name": "Everyday", "type": "current", "currency": "EUR", "role": "owner"}
+    assert account == {
+        "name": "Everyday",
+        "type": "current",
+        "currency": "EUR",
+        "role": "owner",
+        "opening_balance": 0,
+        "balance": 0,
+    }
 
 
 def test_after_the_post_the_person_is_the_owner_of_the_account(
@@ -1082,3 +1090,152 @@ def test_an_owner_can_leave_an_account_that_has_a_second_owner(
     assert roles_of(browser, account["id"]) == {"grace@example.com": "owner"}
     last = browser.delete(f"/api/v1/accounts/{account['id']}/members/{grace['id']}")
     assert (last.status_code, last.json()) == (409, LAST_OWNER)
+
+
+@pytest.mark.parametrize("opening_balance", [10000, 0, -25000])
+def test_post_keeps_the_opening_balance_and_the_balance_starts_there(
+    browser: TestClient, sign_in: Callable[[], httpx2.Response], opening_balance: int
+) -> None:
+    sign_in()
+
+    response = browser.post("/api/v1/accounts", json=EVERYDAY | {"opening_balance": opening_balance})
+
+    assert response.status_code == 201
+    account = response.json()
+    assert (account["opening_balance"], account["balance"]) == (opening_balance, opening_balance)
+    assert browser.get(f"/api/v1/accounts/{account['id']}").json() == account
+    assert browser.get("/api/v1/accounts").json() == [account]
+
+
+@pytest.mark.parametrize(
+    ("opening_balance", "message"),
+    [
+        (10.5, "Input should be a valid integer"),
+        ("100", "Input should be a valid integer"),
+        (None, "Input should be a valid integer"),
+        (2**63, "Input should be less than or equal to 9223372036854775807"),
+        (-(2**63) - 1, "Input should be greater than or equal to -9223372036854775808"),
+    ],
+)
+def test_post_answers_422_for_an_opening_balance_that_is_not_an_integer_of_the_column(
+    browser: TestClient,
+    sign_in: Callable[[], httpx2.Response],
+    session: Session,
+    opening_balance: object,
+    message: str,
+) -> None:
+    sign_in()
+    before = count_accounts(session)
+
+    response = browser.post("/api/v1/accounts", json=EVERYDAY | {"opening_balance": opening_balance})
+
+    assert response.status_code == 422
+    assert problems_of(response) == [(["body", "opening_balance"], message)]
+    assert count_accounts(session) == before
+
+
+def test_the_balance_counts_the_transactions_of_the_account(
+    browser: TestClient, sign_in: Callable[[], httpx2.Response], session: Session
+) -> None:
+    sign_in()
+    me = uuid.UUID(browser.get("/api/v1/me").json()["id"])
+    everyday = browser.post("/api/v1/accounts", json=EVERYDAY | {"opening_balance": 10000}).json()
+    savings = browser.post("/api/v1/accounts", json=EVERYDAY | {"name": "Rainy day"}).json()
+    # The app has no routes for the transactions for now, so the rows go in the database directly.
+    for kind, amount, to in [
+        (TransactionKind.INCOME, 5000, None),
+        (TransactionKind.EXPENSE, 2000, None),
+        (TransactionKind.TRANSFER, 3000, uuid.UUID(savings["id"])),
+    ]:
+        session.add(
+            Transaction(
+                account_id=uuid.UUID(everyday["id"]),
+                kind=kind,
+                amount=amount,
+                date=date(2027, 1, 15),
+                counter_account_id=to,
+                created_by=me,
+            )
+        )
+    session.flush()
+
+    listed = browser.get("/api/v1/accounts").json()
+
+    assert [(account["name"], account["opening_balance"], account["balance"]) for account in listed] == [
+        ("Everyday", 10000, 10000),
+        ("Rainy day", 0, 3000),
+    ]
+    assert browser.get(f"/api/v1/accounts/{everyday['id']}").json()["balance"] == 10000
+    assert browser.get(f"/api/v1/accounts/{savings['id']}").json()["balance"] == 3000
+
+
+def test_patch_of_the_opening_balance_changes_the_balance_by_the_same_amount(
+    browser: TestClient, sign_in: Callable[[], httpx2.Response]
+) -> None:
+    sign_in()
+    account = browser.post("/api/v1/accounts", json=EVERYDAY | {"opening_balance": 10000}).json()
+
+    response = browser.patch(f"/api/v1/accounts/{account['id']}", json={"opening_balance": -2500})
+
+    assert response.status_code == 200
+    assert response.json() == account | {"opening_balance": -2500, "balance": -2500}
+    assert browser.get(f"/api/v1/accounts/{account['id']}").json() == response.json()
+
+
+@pytest.mark.parametrize("change", [{"name": "Bills"}, {"opening_balance": None}, {}])
+def test_patch_keeps_the_opening_balance_that_the_body_does_not_have(
+    browser: TestClient, sign_in: Callable[[], httpx2.Response], change: dict[str, str | None]
+) -> None:
+    sign_in()
+    account = browser.post("/api/v1/accounts", json=EVERYDAY | {"opening_balance": 10000}).json()
+
+    response = browser.patch(f"/api/v1/accounts/{account['id']}", json=change)
+
+    assert response.status_code == 200
+    assert (response.json()["opening_balance"], response.json()["balance"]) == (10000, 10000)
+
+
+def test_patch_to_the_opening_balance_zero_is_a_change(
+    browser: TestClient, sign_in: Callable[[], httpx2.Response]
+) -> None:
+    sign_in()
+    account = browser.post("/api/v1/accounts", json=EVERYDAY | {"opening_balance": 10000}).json()
+
+    response = browser.patch(f"/api/v1/accounts/{account['id']}", json={"opening_balance": 0})
+
+    assert (response.json()["opening_balance"], response.json()["balance"]) == (0, 0)
+
+
+@pytest.mark.parametrize(
+    ("opening_balance", "message"),
+    [
+        (10.5, "Input should be a valid integer"),
+        ("100", "Input should be a valid integer"),
+        (2**63, "Input should be less than or equal to 9223372036854775807"),
+    ],
+)
+def test_patch_answers_422_for_an_opening_balance_that_is_not_an_integer_of_the_column(
+    browser: TestClient, sign_in: Callable[[], httpx2.Response], opening_balance: object, message: str
+) -> None:
+    sign_in()
+    account = browser.post("/api/v1/accounts", json=EVERYDAY | {"opening_balance": 10000}).json()
+
+    response = browser.patch(f"/api/v1/accounts/{account['id']}", json={"opening_balance": opening_balance})
+
+    assert response.status_code == 422
+    assert problems_of(response) == [(["body", "opening_balance"], message)]
+    assert browser.get(f"/api/v1/accounts/{account['id']}").json() == account
+
+
+def test_patch_of_the_opening_balance_by_a_member_who_is_not_an_owner_answers_403(
+    browser: TestClient, sign_in: Callable[[], httpx2.Response], join_as_grace: Callable[[str, AccountRole], None]
+) -> None:
+    sign_in()
+    account = browser.post("/api/v1/accounts", json=EVERYDAY | {"opening_balance": 10000}).json()
+    join_as_grace(account["id"], AccountRole.WRITER)
+
+    response = browser.patch(f"/api/v1/accounts/{account['id']}", json={"opening_balance": 0})
+
+    assert response.status_code == 403
+    assert response.json() == NO_RIGHT
+    assert browser.get(f"/api/v1/accounts/{account['id']}").json()["balance"] == 10000

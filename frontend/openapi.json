@@ -68,7 +68,7 @@
           "accounts"
         ],
         "summary": "List All",
-        "description": "Return the accounts where the signed-in person is a member, in the order of the names.",
+        "description": "Return the accounts where the signed-in person is a member, in the order of the names.\n\nEach account has its `balance`: the opening balance and each transaction of the account together.\nIt is an integer of minor units, for example cents, in the currency of the account.",
         "operationId": "accounts-list_all",
         "responses": {
           "200": {
@@ -101,7 +101,7 @@
           "accounts"
         ],
         "summary": "Create",
-        "description": "Make an account. The signed-in person becomes its owner.\n\nThe spaces at the two ends of the name go. The answer is 422 when the name is empty or longer than\n100 characters, when the type is not in the list, or when the currency is not an ISO 4217 code.",
+        "description": "Make an account. The signed-in person becomes its owner.\n\nThe spaces at the two ends of the name go. The answer is 422 when the name is empty or longer than\n100 characters, when the type is not in the list, or when the currency is not an ISO 4217 code.\n\n`opening_balance` is what the account held before its first transaction. It is an integer of minor\nunits, for example cents, and it is 0 when the body does not have it. It can be below zero, for\nexample for a credit card with a debt. The answer is 422 when it is not an integer.",
         "operationId": "accounts-create",
         "requestBody": {
           "content": {
@@ -206,7 +206,7 @@
           "accounts"
         ],
         "summary": "Update",
-        "description": "Change the name or the type of an account. Only an owner can do this.\n\nA field that the body does not have stays as it is. The rules for the values are the same as for a\nnew account, and the answer is 422 for a wrong value.\n\nThe currency cannot change, because the amounts of the account are in its currency. The answer is 422\nwhen the body has `currency`, or a different field that is not `name` or `type`.\n\nThe answer is 404 when the account does not exist, and also when the person is not a member of it.\nThe answer is 403 when the person is a member, but not an owner.",
+        "description": "Change the name, the type or the opening balance of an account. Only an owner can do this.\n\nA field that the body does not have stays as it is. The rules for the values are the same as for a\nnew account, and the answer is 422 for a wrong value.\n\nA change of the opening balance changes the balance by the same amount.\n\nThe currency cannot change, because the amounts of the account are in its currency. The answer is 422\nwhen the body has `currency`, or a different field that is not `name`, `type` or `opening_balance`.\n\nThe answer is 404 when the account does not exist, and also when the person is not a member of it.\nThe answer is 403 when the person is a member, but not an owner.",
         "operationId": "accounts-update",
         "parameters": [
           {
@@ -817,6 +817,13 @@
           "currency": {
             "type": "string",
             "title": "Currency"
+          },
+          "opening_balance": {
+            "type": "integer",
+            "maximum": 9.223372036854776e+18,
+            "minimum": -9.223372036854776e+18,
+            "title": "Opening Balance",
+            "default": 0
           }
         },
         "type": "object",
@@ -923,6 +930,14 @@
           },
           "role": {
             "$ref": "#/components/schemas/AccountRole"
+          },
+          "opening_balance": {
+            "type": "integer",
+            "title": "Opening Balance"
+          },
+          "balance": {
+            "type": "integer",
+            "title": "Balance"
           }
         },
         "type": "object",
@@ -932,10 +947,12 @@
           "type",
           "currency",
           "created_at",
-          "role"
+          "role",
+          "opening_balance",
+          "balance"
         ],
         "title": "AccountPublic",
-        "description": "What a client learns about an account. It has no balance for now."
+        "description": "What a client learns about an account."
       },
       "AccountRole": {
         "type": "string",
@@ -980,6 +997,19 @@
                 "type": "null"
               }
             ]
+          },
+          "opening_balance": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 9.223372036854776e+18,
+                "minimum": -9.223372036854776e+18
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Opening Balance"
           }
         },
         "additionalProperties": false,

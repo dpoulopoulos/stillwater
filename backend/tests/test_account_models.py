@@ -253,3 +253,68 @@ def test_a_change_of_a_member_can_change_only_the_role(field: str) -> None:
         AccountMemberUpdate.model_validate({"role": "reader", field: "a value"})
 
     assert messages_of(refusal.value) == [((field,), "Extra inputs are not permitted")]
+
+
+def test_a_new_account_with_no_opening_balance_starts_at_zero() -> None:
+    account = AccountCreate.model_validate({"name": "Everyday", "type": "current", "currency": "EUR"})
+
+    assert account.opening_balance == 0
+
+
+# The last two are the largest and the smallest value of the column.
+@pytest.mark.parametrize("opening_balance", [10000, 0, -25000, 2**63 - 1, -(2**63)])
+def test_an_opening_balance_can_have_each_sign(opening_balance: int) -> None:
+    account = AccountCreate.model_validate(
+        {"name": "Card", "type": "credit_card", "currency": "EUR", "opening_balance": opening_balance}
+    )
+
+    assert account.opening_balance == opening_balance
+
+
+@pytest.mark.parametrize(
+    ("opening_balance", "message"),
+    [
+        (2**63, "Input should be less than or equal to 9223372036854775807"),
+        (-(2**63) - 1, "Input should be greater than or equal to -9223372036854775808"),
+        (10.5, "Input should be a valid integer"),
+        (10.0, "Input should be a valid integer"),
+        ("100", "Input should be a valid integer"),
+        (True, "Input should be a valid integer"),
+        (None, "Input should be a valid integer"),
+    ],
+)
+def test_an_opening_balance_that_is_not_an_integer_of_the_column_is_refused(
+    opening_balance: object, message: str
+) -> None:
+    with pytest.raises(ValidationError) as refusal:
+        AccountCreate.model_validate(
+            {"name": "Everyday", "type": "current", "currency": "EUR", "opening_balance": opening_balance}
+        )
+
+    assert messages_of(refusal.value) == [(("opening_balance",), message)]
+
+
+@pytest.mark.parametrize("opening_balance", [10000, 0, -25000])
+def test_a_change_can_have_an_opening_balance(opening_balance: int) -> None:
+    assert AccountUpdate.model_validate({"opening_balance": opening_balance}).opening_balance == opening_balance
+
+
+def test_a_change_with_no_opening_balance_has_no_value_for_it() -> None:
+    assert AccountUpdate.model_validate({"name": "Everyday"}).opening_balance is None
+    assert AccountUpdate.model_validate({"opening_balance": None}).opening_balance is None
+
+
+@pytest.mark.parametrize(
+    ("opening_balance", "message"),
+    [
+        (2**63, "Input should be less than or equal to 9223372036854775807"),
+        (-(2**63) - 1, "Input should be greater than or equal to -9223372036854775808"),
+        (10.5, "Input should be a valid integer"),
+        ("100", "Input should be a valid integer"),
+    ],
+)
+def test_a_change_has_the_same_rules_for_the_opening_balance(opening_balance: object, message: str) -> None:
+    with pytest.raises(ValidationError) as refusal:
+        AccountUpdate.model_validate({"opening_balance": opening_balance})
+
+    assert messages_of(refusal.value) == [(("opening_balance",), message)]

@@ -19,6 +19,10 @@ export type AccountCreate = {
      * Currency
      */
     currency: string;
+    /**
+     * Opening Balance
+     */
+    opening_balance?: number;
 };
 
 /**
@@ -69,7 +73,7 @@ export type AccountMemberUpdate = {
 /**
  * AccountPublic
  *
- * What a client learns about an account. It has no balance for now.
+ * What a client learns about an account.
  */
 export type AccountPublic = {
     /**
@@ -90,6 +94,14 @@ export type AccountPublic = {
      */
     created_at: string;
     role: AccountRole;
+    /**
+     * Opening Balance
+     */
+    opening_balance: number;
+    /**
+     * Balance
+     */
+    balance: number;
 };
 
 /**
@@ -115,6 +127,10 @@ export type AccountUpdate = {
      */
     name?: string | null;
     type?: AccountType | null;
+    /**
+     * Opening Balance
+     */
+    opening_balance?: number | null;
 };
 
 /**

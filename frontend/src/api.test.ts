@@ -150,6 +150,8 @@ test('the client sends the values of a new account to the backend', async () => 
     currency: 'EUR',
     created_at: '2026-12-31T10:00:00Z',
     role: 'owner',
+    opening_balance: 0,
+    balance: 0,
   }
   const backend = stubBackend(account, 201)
 
@@ -192,6 +194,8 @@ test('the client sends only the changed values of an account to the backend', as
     currency: 'EUR',
     created_at: '2026-12-31T10:00:00Z',
     role: 'owner',
+    opening_balance: 0,
+    balance: 0,
   }
   const backend = stubBackend(account)
 

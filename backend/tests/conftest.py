@@ -45,6 +45,7 @@ from app.models.user import User as StoredUser
 from app.repositories.account import AccountRepository
 from app.repositories.account_member import AccountMemberRepository
 from app.repositories.category import CategoryRepository
+from app.repositories.transaction import TransactionRepository
 from app.repositories.user import UserRepository
 from app.services.account import AccountService
 from app.services.category import CategoryService
@@ -455,7 +456,11 @@ def two_owners() -> Iterator[tuple[uuid.UUID, uuid.UUID, uuid.UUID]]:
 def account_service(session: Session) -> AccountService:
     """Give a test an account service. The `session` fixture removes its rows after the test."""
     return AccountService(
-        session, AccountRepository(session), AccountMemberRepository(session), UserRepository(session)
+        session,
+        AccountRepository(session),
+        AccountMemberRepository(session),
+        UserRepository(session),
+        TransactionRepository(session),
     )
 
 
@@ -466,7 +471,11 @@ def late_account_service(session: Session) -> AccountService:
     It acts as the second of two parallel requests that add the same person does.
     """
     return AccountService(
-        session, AccountRepository(session), LateAccountMemberRepository(session), UserRepository(session)
+        session,
+        AccountRepository(session),
+        LateAccountMemberRepository(session),
+        UserRepository(session),
+        TransactionRepository(session),
     )
 
 
@@ -494,6 +503,7 @@ def parallel_account_service(
             AccountRepository(own_session),
             MeetingAccountMemberRepository(own_session, meeting),
             UserRepository(own_session),
+            TransactionRepository(own_session),
         )
 
     yield make_parallel_account_service

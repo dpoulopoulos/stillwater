@@ -88,6 +88,9 @@ export const accountsListAllQueryKey = (options?: Options<AccountsListAllData>) 
  * List All
  *
  * Return the accounts where the signed-in person is a member, in the order of the names.
+ *
+ * Each account has its `balance`: the opening balance and each transaction of the account together.
+ * It is an integer of minor units, for example cents, in the currency of the account.
  */
 export const accountsListAllOptions = (options?: Options<AccountsListAllData>) => queryOptions<AccountsListAllResponse, DefaultError, AccountsListAllResponse, ReturnType<typeof accountsListAllQueryKey>>({
     queryFn: async ({ queryKey, signal }) => {
@@ -109,6 +112,10 @@ export const accountsListAllOptions = (options?: Options<AccountsListAllData>) =
  *
  * The spaces at the two ends of the name go. The answer is 422 when the name is empty or longer than
  * 100 characters, when the type is not in the list, or when the currency is not an ISO 4217 code.
+ *
+ * `opening_balance` is what the account held before its first transaction. It is an integer of minor
+ * units, for example cents, and it is 0 when the body does not have it. It can be below zero, for
+ * example for a credit card with a debt. The answer is 422 when it is not an integer.
  */
 export const accountsCreateMutation = (options?: Partial<Options<AccountsCreateData>>): UseMutationOptions<AccountsCreateResponse, AccountsCreateError, Options<AccountsCreateData>> => {
     const mutationOptions: UseMutationOptions<AccountsCreateResponse, AccountsCreateError, Options<AccountsCreateData>> = {
@@ -171,13 +178,15 @@ export const accountsGetOptions = (options: Options<AccountsGetData>) => queryOp
 /**
  * Update
  *
- * Change the name or the type of an account. Only an owner can do this.
+ * Change the name, the type or the opening balance of an account. Only an owner can do this.
  *
  * A field that the body does not have stays as it is. The rules for the values are the same as for a
  * new account, and the answer is 422 for a wrong value.
  *
+ * A change of the opening balance changes the balance by the same amount.
+ *
  * The currency cannot change, because the amounts of the account are in its currency. The answer is 422
- * when the body has `currency`, or a different field that is not `name` or `type`.
+ * when the body has `currency`, or a different field that is not `name`, `type` or `opening_balance`.
  *
  * The answer is 404 when the account does not exist, and also when the person is not a member of it.
  * The answer is 403 when the person is a member, but not an owner.
