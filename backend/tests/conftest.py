@@ -49,6 +49,7 @@ from app.repositories.transaction import TransactionRepository
 from app.repositories.user import UserRepository
 from app.services.account import AccountService
 from app.services.category import CategoryService
+from app.services.transaction import TransactionService
 from app.services.user import UserService
 from app.settings import get_database_settings, get_settings
 from tests.failing_category_repository import FailingCategoryRepository
@@ -422,6 +423,35 @@ def new_transfer(account: Account, savings: Account, stored_ada: StoredUser) -> 
         date=datetime.date(2027, 1, 15),
         counter_account_id=savings.id,
         created_by=stored_ada.id,
+    )
+
+
+@pytest.fixture
+def account_of_ada(
+    account: Account, stored_ada: StoredUser, add_member: Callable[[Account, StoredUser, AccountRole], AccountMember]
+) -> Account:
+    """Give a test an account that is in the database, with the first user as its owner.
+
+    The `session` fixture removes the rows after the test.
+    """
+    add_member(account, stored_ada, AccountRole.OWNER)
+    return account
+
+
+@pytest.fixture
+def transaction_service(session: Session, account_service: AccountService) -> TransactionService:
+    """Give a test a transaction service. The `session` fixture removes its rows after the test."""
+    return TransactionService(session, TransactionRepository(session), CategoryRepository(session), account_service)
+
+
+@pytest.fixture
+def transaction_service_with_removed_category(session: Session, account_service: AccountService) -> TransactionService:
+    """Give a test a transaction service that finds, at its first search, a category that is not in the database.
+
+    It acts as a request does when a parallel request deletes the category of its transaction.
+    """
+    return TransactionService(
+        session, TransactionRepository(session), RemovedCategoryRepository(session), account_service
     )
 
 

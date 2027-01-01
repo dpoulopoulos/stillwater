@@ -1,0 +1,229 @@
+import uuid
+
+from sqlalchemy.exc import IntegrityError
+from sqlmodel import Session
+
+from app.exceptions import (
+    TransactionCategoryKindMismatchError,
+    TransactionCategoryNotOwnError,
+    TransactionNotFoundError,
+)
+from app.models.account import Account
+from app.models.transaction import (
+    Transaction,
+    TransactionCategoryPublic,
+    TransactionCreate,
+    TransactionKind,
+    TransactionPublic,
+    TransactionUpdate,
+)
+from app.models.user import User
+from app.repositories.category import CategoryRepository
+from app.repositories.transaction import TransactionRepository
+from app.rights import AccountAction
+from app.services.account import AccountService
+
+
+class TransactionService:
+    """The rules for the expenses and the incomes of an account. The service commits, and the repositories do not.
+
+    A transaction belongs to an account. So each method asks the account service first if the person
+    can do the action with the account. This service has no rules for a transfer.
+    """
+
+    def __init__(
+        self,
+        session: Session,
+        transaction_repository: TransactionRepository,
+        category_repository: CategoryRepository,
+        account_service: AccountService,
+    ) -> None:
+        self.session = session
+        self.transaction_repository = transaction_repository
+        # The service only reads the categories: to check the category of a transaction, and to show it.
+        self.category_repository = category_repository
+        # The account service knows who can read and who can write the data of an account.
+        self.account_service = account_service
+
+    def create(self, user: User, account_id: uuid.UUID, transaction_create: TransactionCreate) -> TransactionPublic:
+        """Record an expense or an income in an account. The person becomes the one who recorded it.
+
+        Raises:
+            AccountNotFoundError: If the account does not exist, or if the person is not a member of it.
+            AccountActionForbiddenError: If the role of the person does not permit a write.
+            TransactionCategoryNotOwnError: If the person has no category with the ID of the category.
+            TransactionCategoryKindMismatchError: If the kind of the category is not the kind of the transaction.
+        """
+        account, _ = self.account_service.get_for_action(user, account_id, AccountAction.WRITE)
+        # The rollback below removes the values of the row from the memory, so read the ID first.
+        user_id = user.id
+        kind = TransactionKind(transaction_create.kind)
+        category_id = transaction_create.category_id
+        if category_id is not None:
+            self._refuse_a_wrong_category(user_id, category_id, kind)
+        try:
+            transaction = self.transaction_repository.save(
+                Transaction(
+                    account_id=account_id,
+                    kind=kind,
+                    amount=transaction_create.amount,
+                    date=transaction_create.date,
+                    description=transaction_create.description,
+                    category_id=category_id,
+                    created_by=user_id,
+                )
+            )
+            self.session.commit()
+        except IntegrityError:
+            self.session.rollback()
+            self._refuse_a_removed_category(user_id, category_id)
+            # The cause was not the category.
+            raise
+        return self._to_public(transaction, account)
+
+    def get(self, user: User, account_id: uuid.UUID, transaction_id: uuid.UUID) -> TransactionPublic:
+        """Give a transaction of an account. Each member of the account can read it.
+
+        Raises:
+            AccountNotFoundError: If the account does not exist, or if the person is not a member of it.
+            TransactionNotFoundError: If the account has no transaction with this ID.
+        """
+        account, transaction = self._get_for_action(user, account_id, transaction_id, AccountAction.READ)
+        return self._to_public(transaction, account)
+
+    def update(
+        self, user: User, account_id: uuid.UUID, transaction_id: uuid.UUID, transaction_update: TransactionUpdate
+    ) -> TransactionPublic:
+        """Change the amount, the date, the description or the category of a transaction.
+
+        A value that the change does not have stays as it is. The kind, the account and the person who
+        recorded the transaction never change.
+
+        A member with the right to write can change a transaction that a different member recorded. Its
+        category then belongs to that member. The person can keep it, remove it, or set one of their own.
+
+        Raises:
+            AccountNotFoundError: If the account does not exist, or if the person is not a member of it.
+            AccountActionForbiddenError: If the role of the person does not permit a write.
+            TransactionNotFoundError: If the account has no transaction with this ID.
+            TransactionCategoryNotOwnError: If the person has no category with the ID of the new category.
+            TransactionCategoryKindMismatchError: If the kind of the new category is not the kind of the transaction.
+        """
+        account, transaction = self._get_for_action(user, account_id, transaction_id, AccountAction.WRITE)
+        # The rollback below removes the values of the row from the memory, so read the ID first.
+        user_id = user.id
+        # Null removes a value, so it is different from a field that the client did not give.
+        values = transaction_update.model_dump(exclude_unset=True)
+        new_category_id: uuid.UUID | None = values.get("category_id")
+        if new_category_id == transaction.category_id:
+            # The transaction keeps its category, so there is no new one to check. The category can
+            # belong to a different member, and a client can send the ID that the transaction has.
+            new_category_id = None
+        if new_category_id is not None:
+            # The database gives the kind as plain text.
+            self._refuse_a_wrong_category(user_id, new_category_id, TransactionKind(transaction.kind))
+        try:
+            self.transaction_repository.update(transaction, values)
+            self.session.commit()
+        except IntegrityError:
+            self.session.rollback()
+            self._refuse_a_removed_category(user_id, new_category_id)
+            # The cause was not the category.
+            raise
+        return self._to_public(transaction, account)
+
+    def delete(self, user: User, account_id: uuid.UUID, transaction_id: uuid.UUID) -> None:
+        """Remove a transaction from an account.
+
+        A member with the right to write can remove a transaction that a different member recorded.
+
+        Raises:
+            AccountNotFoundError: If the account does not exist, or if the person is not a member of it.
+            AccountActionForbiddenError: If the role of the person does not permit a write.
+            TransactionNotFoundError: If the account has no transaction with this ID.
+        """
+        _, transaction = self._get_for_action(user, account_id, transaction_id, AccountAction.WRITE)
+        self.transaction_repository.delete(transaction)
+        self.session.commit()
+
+    def _get_for_action(
+        self, user: User, account_id: uuid.UUID, transaction_id: uuid.UUID, action: AccountAction
+    ) -> tuple[Account, Transaction]:
+        """Give the transaction and its account, if the person can do the action with the account.
+
+        Each method that reads, changes or removes a transaction starts here. The check of the account
+        comes first. So only a member with the right to do the action learns if a transaction exists.
+
+        Raises:
+            AccountNotFoundError: If the account does not exist, or if the person is not a member of it.
+            AccountActionForbiddenError: If the role of the person does not permit the action.
+            TransactionNotFoundError: If the account has no transaction with this ID. The cause can be
+                that the transaction is in a different account.
+        """
+        account, _ = self.account_service.get_for_action(user, account_id, action)
+        transaction = self.transaction_repository.get_by_id_and_account(transaction_id, account_id)
+        if transaction is None:
+            raise TransactionNotFoundError()
+        return account, transaction
+
+    def _refuse_a_wrong_category(self, user_id: uuid.UUID, category_id: uuid.UUID, kind: TransactionKind) -> None:
+        """Refuse a category that a transaction of this kind, from this person, cannot get.
+
+        A person gives a transaction only a category of their own.
+
+        Raises:
+            TransactionCategoryNotOwnError: If the category does not exist, or if it is the category of a
+                different person. The error is the same for the two causes.
+            TransactionCategoryKindMismatchError: If the category has a different kind than the transaction.
+        """
+        category = self.category_repository.get_by_id_and_user(category_id, user_id)
+        if category is None:
+            raise TransactionCategoryNotOwnError()
+        # The two kinds are different enums, so compare their text.
+        if category.kind != kind.value:
+            raise TransactionCategoryKindMismatchError()
+
+    def _refuse_a_removed_category(self, user_id: uuid.UUID, category_id: uuid.UUID | None) -> None:
+        """Tell, after the database refused a write, if the cause was the category of the transaction.
+
+        A parallel request can delete the category after `_refuse_a_wrong_category` found it. Then the
+        database refuses the transaction, because it has no row for the category.
+
+        Give the ID of the category that the write gave to the transaction, or `None` when it gave none.
+
+        Raises:
+            TransactionCategoryNotOwnError: If the person no longer has the category.
+        """
+        if category_id is not None and self.category_repository.get_by_id_and_user(category_id, user_id) is None:
+            raise TransactionCategoryNotOwnError() from None
+
+    def _to_public(self, transaction: Transaction, account: Account) -> TransactionPublic:
+        """Give the transaction as a client sees it, with the currency of its account and with its category."""
+        return TransactionPublic(
+            id=transaction.id,
+            account_id=transaction.account_id,
+            # The database gives the kind as plain text.
+            kind=TransactionKind(transaction.kind),
+            amount=transaction.amount,
+            currency=account.currency,
+            date=transaction.date,
+            description=transaction.description,
+            category=self._category_to_public(transaction.category_id),
+            created_by=transaction.created_by,
+            created_at=transaction.created_at,
+        )
+
+    def _category_to_public(self, category_id: uuid.UUID | None) -> TransactionCategoryPublic | None:
+        """Give the category of a transaction as each member of its account sees it, or `None` for no category.
+
+        The search has no owner. A member sees the category of a transaction, also when the category
+        belongs to a different member.
+        """
+        if category_id is None:
+            return None
+        found = self.category_repository.get_with_parent_name(category_id)
+        if found is None:
+            # A parallel request deleted the category after the read of the transaction.
+            return None
+        category, parent_name = found
+        return TransactionCategoryPublic(id=category.id, name=category.name, parent_name=parent_name)
