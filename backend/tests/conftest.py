@@ -1,3 +1,4 @@
+import datetime
 import os
 import smtplib
 import threading
@@ -39,6 +40,7 @@ from app.exceptions import ConflictError, ForbiddenError, NotFoundError, Validat
 from app.main import app, create_app
 from app.models.account import Account, AccountMember, AccountRole, AccountType
 from app.models.category import Category, CategoryKind
+from app.models.transaction import Transaction, TransactionKind
 from app.models.user import User as StoredUser
 from app.repositories.account import AccountRepository
 from app.repositories.account_member import AccountMemberRepository
@@ -314,6 +316,50 @@ def account(session: Session) -> Account:
     session.add(everyday)
     session.flush()
     return everyday
+
+
+@pytest.fixture
+def savings(session: Session) -> Account:
+    """Give a test a second account that is in the database, with no members.
+
+    It has the same currency as the first one. The `session` fixture removes the row after the test.
+    """
+    rainy_day = Account(name="Rainy day", type=AccountType.SAVINGS, currency="EUR")
+    session.add(rainy_day)
+    session.flush()
+    return rainy_day
+
+
+@pytest.fixture
+def new_expense(account: Account, stored_ada: StoredUser) -> Transaction:
+    """Give a test an expense that is not in the database. The test can change it, and then write it.
+
+    The expense obeys each rule of the table. Its account and its user are in the database.
+    """
+    return Transaction(
+        account_id=account.id,
+        kind=TransactionKind.EXPENSE,
+        amount=1250,
+        date=datetime.date(2027, 1, 15),
+        created_by=stored_ada.id,
+    )
+
+
+@pytest.fixture
+def new_transfer(account: Account, savings: Account, stored_ada: StoredUser) -> Transaction:
+    """Give a test a transfer that is not in the database. The test can change it, and then write it.
+
+    The money goes from the first account to the second one. The transfer obeys each rule of the
+    table. Its two accounts and its user are in the database.
+    """
+    return Transaction(
+        account_id=account.id,
+        kind=TransactionKind.TRANSFER,
+        amount=5000,
+        date=datetime.date(2027, 1, 15),
+        counter_account_id=savings.id,
+        created_by=stored_ada.id,
+    )
 
 
 @pytest.fixture
