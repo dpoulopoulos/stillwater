@@ -9,6 +9,7 @@ from app.api.error_handlers import (
     add_error_handlers,
     base_exception_mappings,
     category_exception_mappings,
+    transaction_exception_mappings,
     user_exception_mappings,
 )
 from app.exceptions import (
@@ -30,6 +31,9 @@ from app.exceptions import (
     MemberNotFoundError,
     NotFoundError,
     ServiceError,
+    TransactionCategoryKindMismatchError,
+    TransactionCategoryNotOwnError,
+    TransactionNotFoundError,
     ValidationError,
 )
 
@@ -229,6 +233,40 @@ def test_a_category_error_gives_its_status_and_a_clear_message(
         raise error_class()
 
     response = TestClient(error_app).get("/category-error")
+
+    assert response.status_code == status_code
+    assert response.json() == {"detail": message}
+
+
+def test_transaction_errors_map_to_their_statuses() -> None:
+    assert transaction_exception_mappings() == {
+        TransactionNotFoundError: 404,
+        TransactionCategoryNotOwnError: 422,
+        TransactionCategoryKindMismatchError: 422,
+    }
+
+
+@pytest.mark.parametrize(
+    ("error_class", "status_code", "message"),
+    [
+        (TransactionNotFoundError, 404, "The account has no transaction with this ID."),
+        (TransactionCategoryNotOwnError, 422, "You have no category with this ID. Use one of your own categories."),
+        (
+            TransactionCategoryKindMismatchError,
+            422,
+            "The category must have the kind of the transaction: an expense category for an expense, "
+            "and an income category for an income.",
+        ),
+    ],
+)
+def test_a_transaction_error_gives_its_status_and_a_clear_message(
+    error_app: FastAPI, error_class: Callable[[], ServiceError], status_code: int, message: str
+) -> None:
+    @error_app.get("/transaction-error", tags=["test"])
+    def transaction_error() -> None:
+        raise error_class()
+
+    response = TestClient(error_app).get("/transaction-error")
 
     assert response.status_code == status_code
     assert response.json() == {"detail": message}

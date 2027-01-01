@@ -24,6 +24,9 @@ from app.exceptions import (
     MemberNotFoundError,
     NotFoundError,
     ServiceError,
+    TransactionCategoryKindMismatchError,
+    TransactionCategoryNotOwnError,
+    TransactionNotFoundError,
     ValidationError,
 )
 
@@ -81,6 +84,16 @@ def category_exception_mappings() -> dict[type[ServiceError], int]:
         CategoryParentIsChildError: status.HTTP_422_UNPROCESSABLE_CONTENT,
         CategoryNameTakenError: status.HTTP_409_CONFLICT,
         CategoryHasChildrenError: status.HTTP_409_CONFLICT,
+    }
+
+
+def transaction_exception_mappings() -> dict[type[ServiceError], int]:
+    """Give the status of each error of the transactions."""
+    return {
+        TransactionNotFoundError: status.HTTP_404_NOT_FOUND,
+        # The category is a value of the body. So the answer is not 404, which is for the thing of the path.
+        TransactionCategoryNotOwnError: status.HTTP_422_UNPROCESSABLE_CONTENT,
+        TransactionCategoryKindMismatchError: status.HTTP_422_UNPROCESSABLE_CONTENT,
     }
 
 

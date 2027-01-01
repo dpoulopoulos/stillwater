@@ -9,6 +9,7 @@ from app.api.error_handlers import (
     add_error_handlers,
     base_exception_mappings,
     category_exception_mappings,
+    transaction_exception_mappings,
     user_exception_mappings,
 )
 from app.api.operation_id import operation_id
@@ -81,6 +82,7 @@ def create_app(google: Provider | None = None) -> FastAPI:
             user_exception_mappings(),
             account_exception_mappings(),
             category_exception_mappings(),
+            transaction_exception_mappings(),
         ],
     )
     return app

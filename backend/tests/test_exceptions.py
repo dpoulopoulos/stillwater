@@ -18,6 +18,9 @@ from app.exceptions import (
     MemberNotFoundError,
     NotFoundError,
     ServiceError,
+    TransactionCategoryKindMismatchError,
+    TransactionCategoryNotOwnError,
+    TransactionNotFoundError,
     ValidationError,
 )
 
@@ -85,3 +88,15 @@ def test_a_category_name_that_a_sibling_has_is_a_thing_that_is_already_there() -
 
 def test_a_delete_of_a_category_that_has_children_is_a_conflict() -> None:
     assert issubclass(CategoryHasChildrenError, ConflictError)
+
+
+def test_a_transaction_that_is_not_found_is_a_thing_that_is_not_there() -> None:
+    assert issubclass(TransactionNotFoundError, NotFoundError)
+
+
+def test_a_category_of_a_transaction_that_the_person_does_not_have_is_an_input_that_breaks_a_rule() -> None:
+    assert issubclass(TransactionCategoryNotOwnError, ValidationError)
+
+
+def test_a_category_with_a_different_kind_than_its_transaction_is_an_input_that_breaks_a_rule() -> None:
+    assert issubclass(TransactionCategoryKindMismatchError, ValidationError)
