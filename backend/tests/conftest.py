@@ -17,7 +17,7 @@ from alembic.config import Config
 from fastapi import BackgroundTasks, Depends, FastAPI
 from fastapi.testclient import TestClient
 from fastgate import Provider, User, current_user
-from sqlalchemy import CheckConstraint, Table, UniqueConstraint, delete, make_url, text
+from sqlalchemy import CheckConstraint, Table, UniqueConstraint, delete, event, make_url, text
 from sqlmodel import Field, Session, SQLModel, col
 
 # The app reads its settings when Python imports it, so the values must be there first.
@@ -118,6 +118,24 @@ def session() -> Iterator[Session]:
         with Session(connection, join_transaction_mode="create_savepoint") as test_session:
             yield test_session
         transaction.rollback()
+
+
+@pytest.fixture
+def count_queries(session: Session) -> Iterator[Callable[[], int]]:
+    """Give a test a function that tells how many statements the session sent to the database until now.
+
+    A test reads the number before and after an operation. The difference is the number of the
+    queries of the operation.
+    """
+    connection = session.connection()
+    statements: list[str] = []
+
+    def keep(conn: object, cursor: object, statement: str, *rest: object) -> None:
+        statements.append(statement)
+
+    event.listen(connection, "before_cursor_execute", keep)
+    yield lambda: len(statements)
+    event.remove(connection, "before_cursor_execute", keep)
 
 
 @pytest.fixture
@@ -328,6 +346,50 @@ def savings(session: Session) -> Account:
     session.add(rainy_day)
     session.flush()
     return rainy_day
+
+
+@pytest.fixture
+def dollars(session: Session) -> Account:
+    """Give a test an account in a second currency that is in the database, with no members.
+
+    The `session` fixture removes the row after the test.
+    """
+    travel = Account(name="Travel", type=AccountType.CURRENT, currency="USD")
+    session.add(travel)
+    session.flush()
+    return travel
+
+
+@pytest.fixture
+def record(session: Session, stored_ada: StoredUser) -> Callable[..., Transaction]:
+    """Give a test a function that puts a transaction of an account in the database.
+
+    The function gets the account, the kind and the amount. A transfer also needs `to`, the account
+    that receives it, and can have `arrives_as`, the amount that this account receives in its own
+    currency. The `session` fixture removes the rows after the test.
+    """
+
+    def do_record(
+        of_account: Account,
+        kind: TransactionKind,
+        amount: int,
+        to: Account | None = None,
+        arrives_as: int | None = None,
+    ) -> Transaction:
+        transaction = Transaction(
+            account_id=of_account.id,
+            kind=kind,
+            amount=amount,
+            date=datetime.date(2027, 1, 15),
+            counter_account_id=None if to is None else to.id,
+            counter_amount=arrives_as,
+            created_by=stored_ada.id,
+        )
+        session.add(transaction)
+        session.flush()
+        return transaction
+
+    return do_record
 
 
 @pytest.fixture
