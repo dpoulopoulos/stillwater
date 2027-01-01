@@ -45,14 +45,17 @@ from app.repositories.account_member import AccountMemberRepository
 from app.repositories.category import CategoryRepository
 from app.repositories.user import UserRepository
 from app.services.account import AccountService
+from app.services.category import CategoryService
 from app.services.user import UserService
 from app.settings import get_database_settings, get_settings
 from tests.failing_category_repository import FailingCategoryRepository
 from tests.fake_google import FakeGoogle
 from tests.fake_smtp import FakeSmtp
 from tests.late_account_member_repository import LateAccountMemberRepository
+from tests.late_category_repository import LateCategoryRepository
 from tests.late_user_repository import LateUserRepository
 from tests.meeting_account_member_repository import MeetingAccountMemberRepository
+from tests.removed_parent_category_repository import RemovedParentCategoryRepository
 from tests.silent_proxy import SilentProxy
 
 BACKEND_FOLDER = Path(__file__).parent.parent
@@ -240,6 +243,31 @@ def add_child(session: Session) -> Callable[[Category, str], Category]:
         return child
 
     return do_add_child
+
+
+@pytest.fixture
+def category_service(session: Session) -> CategoryService:
+    """Give a test a category service. The `session` fixture removes its rows after the test."""
+    return CategoryService(session, CategoryRepository(session))
+
+
+@pytest.fixture
+def late_category_service(session: Session) -> CategoryService:
+    """Give a test a category service that does not see, at its first search, what is in the database.
+
+    It acts as the second of two parallel requests does: the one that makes the same name, or the one
+    that deletes a category while the other request gives it a child.
+    """
+    return CategoryService(session, LateCategoryRepository(session))
+
+
+@pytest.fixture
+def category_service_with_removed_parent(session: Session) -> CategoryService:
+    """Give a test a category service that finds, at its first search by ID, a parent that is not in the database.
+
+    It acts as a request does when a parallel request deletes the parent of its new child.
+    """
+    return CategoryService(session, RemovedParentCategoryRepository(session))
 
 
 @pytest.fixture
