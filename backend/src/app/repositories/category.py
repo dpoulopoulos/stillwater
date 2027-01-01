@@ -1,6 +1,7 @@
 import uuid
 
 from sqlalchemy import exists, func
+from sqlalchemy.orm import aliased
 from sqlmodel import Session, col, select
 
 from app.models.category import Category, CategoryKind
@@ -37,6 +38,26 @@ class CategoryRepository(BaseRepository[Category]):
         """
         statement = select(Category).where(Category.id == category_id, Category.user_id == user_id)
         return self.session.exec(statement).first()
+
+    def get_with_parent_name(self, category_id: uuid.UUID) -> tuple[Category, str | None] | None:
+        """Give the category with this ID and the name of its parent, or `None` when there is no such category.
+
+        The name of the parent is `None` for a top category.
+
+        The search has no owner. Use it only for a category that the person can see without being its
+        owner, for example the category of a transaction of a shared account.
+        """
+        parent = aliased(Category)
+        statement = (
+            select(Category, parent.name)
+            .outerjoin(parent, col(parent.id) == col(Category.parent_id))
+            .where(Category.id == category_id)
+        )
+        found = self.session.exec(statement).first()
+        if found is None:
+            return None
+        category, parent_name = found
+        return category, parent_name
 
     def get_by_name(self, user_id: uuid.UUID, parent_id: uuid.UUID | None, name: str) -> Category | None:
         """Give the category of the person with this parent and this name, or `None` when there is none.

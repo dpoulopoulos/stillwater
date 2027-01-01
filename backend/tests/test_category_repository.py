@@ -178,3 +178,42 @@ def test_has_children_tells_if_a_category_is_a_parent(
     assert repository.has_children(food.id) is True
     assert repository.has_children(leisure.id) is False
     assert repository.has_children(groceries.id) is False
+
+
+def test_get_with_parent_name_gives_a_top_category_with_no_name_of_a_parent(
+    session: Session, stored_ada: User, add_category: Callable[[User, str, CategoryKind], Category]
+) -> None:
+    food = add_category(stored_ada, "Food", CategoryKind.EXPENSE)
+
+    assert CategoryRepository(session).get_with_parent_name(food.id) == (food, None)
+
+
+def test_get_with_parent_name_gives_a_child_with_the_name_of_its_parent(
+    session: Session,
+    stored_ada: User,
+    add_category: Callable[[User, str, CategoryKind], Category],
+    add_child: Callable[[Category, str], Category],
+) -> None:
+    groceries = add_child(add_category(stored_ada, "Food", CategoryKind.EXPENSE), "Groceries")
+    add_category(stored_ada, "Leisure", CategoryKind.EXPENSE)
+
+    assert CategoryRepository(session).get_with_parent_name(groceries.id) == (groceries, "Food")
+
+
+def test_get_with_parent_name_gives_the_category_of_each_person(
+    session: Session,
+    stored_ada: User,
+    stored_grace: User,
+    add_category: Callable[[User, str, CategoryKind], Category],
+) -> None:
+    of_ada = add_category(stored_ada, "Food", CategoryKind.EXPENSE)
+    of_grace = add_category(stored_grace, "Food", CategoryKind.EXPENSE)
+
+    # The search has no owner, so the service must decide who can see the category.
+    repository = CategoryRepository(session)
+    assert repository.get_with_parent_name(of_ada.id) == (of_ada, None)
+    assert repository.get_with_parent_name(of_grace.id) == (of_grace, None)
+
+
+def test_get_with_parent_name_gives_nothing_for_an_id_that_no_category_has(session: Session) -> None:
+    assert CategoryRepository(session).get_with_parent_name(uuid.uuid4()) is None
