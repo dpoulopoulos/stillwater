@@ -47,3 +47,12 @@ class TransactionRepository(BaseRepository[Transaction]):
             # Postgres gives the sum of 64-bit integers as a decimal number.
             changes[account_id] = int(change)
         return changes
+
+    def get_by_id_and_account(self, transaction_id: uuid.UUID, account_id: uuid.UUID) -> Transaction | None:
+        """Give the transaction with this ID, or `None` when the account has no transaction with this ID.
+
+        The answer is also `None` for the transaction of a different account. A transfer is a
+        transaction of the account that the money leaves, and not of its counter account.
+        """
+        statement = select(Transaction).where(Transaction.id == transaction_id, Transaction.account_id == account_id)
+        return self.session.exec(statement).first()

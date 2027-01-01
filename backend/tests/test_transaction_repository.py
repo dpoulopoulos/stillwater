@@ -136,3 +136,39 @@ def test_the_net_changes_of_many_accounts_come_from_one_query(
     TransactionRepository(session).net_change_by_account([account.id, savings.id, dollars.id])
 
     assert count_queries() - before == 1
+
+
+def test_get_by_id_and_account_gives_the_transaction_of_the_account(
+    session: Session, account: Account, new_expense: Transaction
+) -> None:
+    repository = TransactionRepository(session)
+    expense = repository.save(new_expense)
+
+    session.expire_all()
+    assert repository.get_by_id_and_account(expense.id, account.id) == expense
+
+
+def test_get_by_id_and_account_gives_nothing_for_the_transaction_of_a_different_account(
+    session: Session, savings: Account, new_expense: Transaction
+) -> None:
+    repository = TransactionRepository(session)
+    expense = repository.save(new_expense)
+
+    # The expense is in the first account, and not in the savings account.
+    assert repository.get_by_id_and_account(expense.id, savings.id) is None
+
+
+def test_get_by_id_and_account_gives_nothing_for_the_counter_account_of_a_transfer(
+    session: Session, savings: Account, new_transfer: Transaction
+) -> None:
+    repository = TransactionRepository(session)
+    transfer = repository.save(new_transfer)
+
+    # A transfer is a transaction of the account that the money leaves.
+    assert repository.get_by_id_and_account(transfer.id, savings.id) is None
+
+
+def test_get_by_id_and_account_gives_nothing_for_an_id_that_no_transaction_has(
+    session: Session, account: Account
+) -> None:
+    assert TransactionRepository(session).get_by_id_and_account(uuid.uuid4(), account.id) is None
