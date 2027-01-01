@@ -1218,3 +1218,42 @@ def test_the_list_needs_the_same_number_of_queries_for_each_number_of_accounts(
     assert len(accounts) == number_of_accounts
     # One query for the accounts, and one for all the balances.
     assert count_queries() - before == 2
+
+
+@pytest.mark.parametrize("role", AccountRole)
+def test_get_for_action_gives_the_account_and_the_role_of_the_person(
+    account_service: AccountService,
+    stored_ada: User,
+    account: Account,
+    add_member: Callable[[Account, User, AccountRole], AccountMember],
+    role: AccountRole,
+) -> None:
+    add_member(account, stored_ada, role)
+
+    assert account_service.get_for_action(stored_ada, account.id, AccountAction.READ) == (account, role)
+
+
+def test_get_for_action_refuses_a_person_who_is_not_a_member(
+    account_service: AccountService, stored_ada: User, account: Account
+) -> None:
+    with pytest.raises(AccountNotFoundError):
+        account_service.get_for_action(stored_ada, account.id, AccountAction.READ)
+
+
+def test_get_for_action_refuses_an_account_that_does_not_exist(
+    account_service: AccountService, stored_ada: User
+) -> None:
+    with pytest.raises(AccountNotFoundError):
+        account_service.get_for_action(stored_ada, uuid.uuid4(), AccountAction.READ)
+
+
+def test_get_for_action_refuses_an_action_that_the_role_does_not_permit(
+    account_service: AccountService,
+    stored_ada: User,
+    account: Account,
+    add_member: Callable[[Account, User, AccountRole], AccountMember],
+) -> None:
+    add_member(account, stored_ada, AccountRole.READER)
+
+    with pytest.raises(AccountActionForbiddenError):
+        account_service.get_for_action(stored_ada, account.id, AccountAction.WRITE)

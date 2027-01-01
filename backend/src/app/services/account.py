@@ -85,7 +85,7 @@ class AccountService:
             AccountNotFoundError: If the account does not exist, or if the person is not a member of it.
                 The error is the same for the two causes, so a stranger does not learn that an account exists.
         """
-        account, role = self._get_for_action(user, account_id, AccountAction.READ)
+        account, role = self.get_for_action(user, account_id, AccountAction.READ)
         return self._to_public(account, role, self._balance_of(account))
 
     def update(self, user: User, account_id: uuid.UUID, account_update: AccountUpdate) -> AccountPublic:
@@ -100,7 +100,7 @@ class AccountService:
             AccountNotFoundError: If the account does not exist, or if the person is not a member of it.
             AccountActionForbiddenError: If the person is a member, but not an owner.
         """
-        account, role = self._get_for_action(user, account_id, AccountAction.CHANGE_ACCOUNT)
+        account, role = self.get_for_action(user, account_id, AccountAction.CHANGE_ACCOUNT)
         # A value of `None` tells that the client gave no value for the field.
         self.account_repository.update(account, account_update.model_dump(exclude_none=True))
         self.session.commit()
@@ -113,7 +113,7 @@ class AccountService:
             AccountNotFoundError: If the account does not exist, or if the person is not a member of it.
             AccountActionForbiddenError: If the person is a member, but not an owner.
         """
-        account, _ = self._get_for_action(user, account_id, AccountAction.DELETE_ACCOUNT)
+        account, _ = self.get_for_action(user, account_id, AccountAction.DELETE_ACCOUNT)
         self.account_repository.delete(account)
         self.session.commit()
 
@@ -123,7 +123,7 @@ class AccountService:
         Raises:
             AccountNotFoundError: If the account does not exist, or if the person is not a member of it.
         """
-        self._get_for_action(user, account_id, AccountAction.READ)
+        self.get_for_action(user, account_id, AccountAction.READ)
         members = self.account_member_repository.list_by_account(account_id)
         return [self._member_to_public(member, person) for member, person in members]
 
@@ -141,7 +141,7 @@ class AccountService:
             MemberEmailNotFoundError: If no user has the email.
             MemberExistsError: If the person with the email is already a member of the account.
         """
-        self._get_for_action(user, account_id, AccountAction.MANAGE_MEMBERS)
+        self.get_for_action(user, account_id, AccountAction.MANAGE_MEMBERS)
         person = self.user_repository.get_by_email(member_create.email)
         if person is None:
             raise MemberEmailNotFoundError()
@@ -209,6 +209,27 @@ class AccountService:
         self.account_member_repository.delete(member)
         self.session.commit()
 
+    def get_for_action(self, user: User, account_id: uuid.UUID, action: AccountAction) -> tuple[Account, AccountRole]:
+        """Give the account and the role of the person, if the person can do the action with the account.
+
+        Each method that reads or changes the account, or adds a member, starts here. A method that
+        changes or removes a member starts with `_lock_members_for_action`. So the check of the role
+        is in these two places only.
+
+        A different service that reads or writes the data of an account starts here too.
+
+        Raises:
+            AccountNotFoundError: If the account does not exist, or if the person is not a member of it.
+            AccountActionForbiddenError: If the role of the person does not permit the action.
+        """
+        found = self.account_repository.get_by_id_and_user(account_id, user.id)
+        if found is None:
+            raise AccountNotFoundError()
+        account, role = found
+        if not role_can(role, action):
+            raise AccountActionForbiddenError()
+        return account, role
+
     def _lock_members_for_action(self, user: User, account_id: uuid.UUID, action: AccountAction) -> list[AccountMember]:
         """Lock the member rows of the account, and give them, if the person can do the action.
 
@@ -248,25 +269,6 @@ class AccountService:
         owner_ids = [each.id for each in members if each.role == AccountRole.OWNER]
         if owner_ids == [member.id]:
             raise LastOwnerError()
-
-    def _get_for_action(self, user: User, account_id: uuid.UUID, action: AccountAction) -> tuple[Account, AccountRole]:
-        """Give the account and the role of the person, if the person can do the action with the account.
-
-        Each method that reads or changes the account, or adds a member, starts here. A method that
-        changes or removes a member starts with `_lock_members_for_action`. So the check of the role
-        is in these two places only.
-
-        Raises:
-            AccountNotFoundError: If the account does not exist, or if the person is not a member of it.
-            AccountActionForbiddenError: If the role of the person does not permit the action.
-        """
-        found = self.account_repository.get_by_id_and_user(account_id, user.id)
-        if found is None:
-            raise AccountNotFoundError()
-        account, role = found
-        if not role_can(role, action):
-            raise AccountActionForbiddenError()
-        return account, role
 
     def _balance_of(self, account: Account) -> int:
         """Give the balance of one account. See `_balances_of`."""
