@@ -1,6 +1,9 @@
 import uuid
+from datetime import datetime
 from enum import StrEnum
+from typing import Annotated
 
+from pydantic import BaseModel, ConfigDict, StringConstraints
 from sqlalchemy import CheckConstraint, Column, Computed, ForeignKeyConstraint, Index, UniqueConstraint, Uuid, text
 from sqlmodel import AutoString, Field, SQLModel
 
@@ -62,3 +65,45 @@ class Category(SQLModel, PrimaryKeyMixin, CreatedAtMixin, table=True):
     name: str
     # Text with a check rule, for the same reason as the type of an account.
     kind: CategoryKind = Field(sa_type=AutoString)
+
+
+# The spaces at the two ends go first. Then the name must have 1 to 100 characters.
+CategoryName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
+
+
+class CategoryCreate(BaseModel):
+    """What a client sends to make a category. Values that break a rule do not make this object."""
+
+    name: CategoryName
+    # A child must have the kind of its parent.
+    kind: CategoryKind
+    # Empty for a top category. For a child, the ID of a top category of the same person.
+    parent_id: uuid.UUID | None = None
+
+
+class CategoryUpdate(BaseModel):
+    """What a client sends to change a category. Only the name can change."""
+
+    # A field that is not in this list is refused, and not ignored, as for a change of an account.
+    # So a client that sends `kind` or `parent_id` learns that the value did not change.
+    model_config = ConfigDict(extra="forbid")
+
+    name: CategoryName
+
+
+class CategoryPublic(BaseModel):
+    """What a client learns about one category."""
+
+    id: uuid.UUID
+    name: str
+    kind: CategoryKind
+    # Empty for a top category.
+    parent_id: uuid.UUID | None
+    created_at: datetime
+
+
+class TopCategoryPublic(CategoryPublic):
+    """A top category with its children, as the list of the categories gives it."""
+
+    # In the order of the names. Empty for a top category with no children.
+    children: list[CategoryPublic]
