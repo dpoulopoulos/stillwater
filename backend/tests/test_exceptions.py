@@ -20,7 +20,14 @@ from app.exceptions import (
     ServiceError,
     TransactionCategoryKindMismatchError,
     TransactionCategoryNotOwnError,
+    TransactionCounterAmountError,
     TransactionNotFoundError,
+    TransferAccountForbiddenError,
+    TransferCategoryError,
+    TransferCounterAccountNotFoundError,
+    TransferCounterAmountNotAllowedError,
+    TransferCounterAmountRequiredError,
+    TransferSameAccountError,
     ValidationError,
 )
 
@@ -100,3 +107,27 @@ def test_a_category_of_a_transaction_that_the_person_does_not_have_is_an_input_t
 
 def test_a_category_with_a_different_kind_than_its_transaction_is_an_input_that_breaks_a_rule() -> None:
     assert issubclass(TransactionCategoryKindMismatchError, ValidationError)
+
+
+def test_a_counter_account_that_is_not_found_is_a_thing_that_is_not_there() -> None:
+    assert issubclass(TransferCounterAccountNotFoundError, NotFoundError)
+
+
+def test_a_transfer_with_no_right_to_write_in_its_other_account_is_an_action_with_no_right() -> None:
+    assert issubclass(TransferAccountForbiddenError, ForbiddenError)
+
+
+@pytest.mark.parametrize(
+    "error_class",
+    [
+        TransferSameAccountError,
+        TransferCounterAmountRequiredError,
+        TransferCounterAmountNotAllowedError,
+        TransferCategoryError,
+        TransactionCounterAmountError,
+    ],
+)
+def test_a_value_that_breaks_a_rule_of_the_transfers_is_an_input_that_breaks_a_rule(
+    error_class: type[ServiceError],
+) -> None:
+    assert issubclass(error_class, ValidationError)

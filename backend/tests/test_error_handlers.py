@@ -33,7 +33,14 @@ from app.exceptions import (
     ServiceError,
     TransactionCategoryKindMismatchError,
     TransactionCategoryNotOwnError,
+    TransactionCounterAmountError,
     TransactionNotFoundError,
+    TransferAccountForbiddenError,
+    TransferCategoryError,
+    TransferCounterAccountNotFoundError,
+    TransferCounterAmountNotAllowedError,
+    TransferCounterAmountRequiredError,
+    TransferSameAccountError,
     ValidationError,
 )
 
@@ -243,6 +250,13 @@ def test_transaction_errors_map_to_their_statuses() -> None:
         TransactionNotFoundError: 404,
         TransactionCategoryNotOwnError: 422,
         TransactionCategoryKindMismatchError: 422,
+        TransferCounterAccountNotFoundError: 404,
+        TransferAccountForbiddenError: 403,
+        TransferSameAccountError: 422,
+        TransferCounterAmountRequiredError: 422,
+        TransferCounterAmountNotAllowedError: 422,
+        TransferCategoryError: 422,
+        TransactionCounterAmountError: 422,
     }
 
 
@@ -257,6 +271,26 @@ def test_transaction_errors_map_to_their_statuses() -> None:
             "The category must have the kind of the transaction: an expense category for an expense, "
             "and an income category for an income.",
         ),
+        (TransferCounterAccountNotFoundError, 404, "There is no counter account with this ID."),
+        (
+            TransferAccountForbiddenError,
+            403,
+            "You need the right to write in the two accounts of a transfer. You do not have it in the other account.",
+        ),
+        (TransferSameAccountError, 422, "The counter account of a transfer must be a different account."),
+        (
+            TransferCounterAmountRequiredError,
+            422,
+            "The two accounts have different currencies. Give the amount that the counter account receives "
+            "in `counter_amount`.",
+        ),
+        (
+            TransferCounterAmountNotAllowedError,
+            422,
+            "The two accounts have the same currency, so the transfer has no counter amount.",
+        ),
+        (TransferCategoryError, 422, "A transfer has no category."),
+        (TransactionCounterAmountError, 422, "Only a transfer has a counter amount."),
     ],
 )
 def test_a_transaction_error_gives_its_status_and_a_clear_message(
