@@ -21,6 +21,11 @@ from app.exceptions.category_exceptions import (
     CategoryParentIsChildError,
     CategoryParentNotFoundError,
 )
+from app.exceptions.transaction_exceptions import (
+    TransactionCategoryKindMismatchError,
+    TransactionCategoryNotOwnError,
+    TransactionNotFoundError,
+)
 from app.exceptions.user_exceptions import EmailInUseError, EmailNotVerifiedError
 
 __all__ = [
@@ -42,5 +47,8 @@ __all__ = [
     "MemberNotFoundError",
     "NotFoundError",
     "ServiceError",
+    "TransactionCategoryKindMismatchError",
+    "TransactionCategoryNotOwnError",
+    "TransactionNotFoundError",
     "ValidationError",
 ]
