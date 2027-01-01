@@ -41,3 +41,12 @@ _ACTIONS_OF_ROLE: dict[AccountRole, frozenset[AccountAction]] = {
 def role_can(role: AccountRole, action: AccountAction) -> bool:
     """Tell if a member with this role can do the action."""
     return action in _ACTIONS_OF_ROLE[role]
+
+
+def roles_that_can(action: AccountAction) -> frozenset[AccountRole]:
+    """Give each role that can do the action.
+
+    Use it for a query that must find the accounts where a person can do the action. For one
+    account with a known role, use `role_can`.
+    """
+    return frozenset(role for role, actions in _ACTIONS_OF_ROLE.items() if action in actions)

@@ -3,7 +3,7 @@ from itertools import product
 import pytest
 
 from app.models.account import AccountRole
-from app.rights import AccountAction, role_can
+from app.rights import AccountAction, role_can, roles_that_can
 
 # Each role with each action, and if the role can do the action.
 RIGHTS = [
@@ -38,3 +38,13 @@ def test_the_tests_check_each_role_with_each_action() -> None:
     checked = [(role, action) for role, action, _ in RIGHTS]
 
     assert sorted(checked) == sorted(product(AccountRole, AccountAction))
+
+
+@pytest.mark.parametrize("action", AccountAction)
+def test_the_roles_that_can_do_an_action_are_the_roles_that_role_can_permits(action: AccountAction) -> None:
+    assert roles_that_can(action) == {role for role in AccountRole if role_can(role, action)}
+
+
+def test_each_role_can_read_and_only_an_owner_can_delete_the_account() -> None:
+    assert roles_that_can(AccountAction.READ) == {AccountRole.READER, AccountRole.WRITER, AccountRole.OWNER}
+    assert roles_that_can(AccountAction.DELETE_ACCOUNT) == {AccountRole.OWNER}
