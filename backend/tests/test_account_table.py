@@ -2,7 +2,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from sqlalchemy import DateTime, inspect
+from sqlalchemy import DateTime, inspect, text
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, select
 
@@ -66,3 +66,41 @@ def test_the_database_refuses_a_currency_that_is_not_three_capital_letters(sessi
 
     with pytest.raises(IntegrityError, match="ck_account_currency_format"):
         session.flush()
+
+
+def test_a_new_account_has_the_opening_balance_zero(session: Session) -> None:
+    account = Account(name="Everyday", type=AccountType.CURRENT, currency="EUR")
+    session.add(account)
+    session.flush()
+    account_id = account.id
+    session.expire_all()
+
+    assert session.exec(select(Account).where(Account.id == account_id)).one().opening_balance == 0
+
+
+def test_a_row_that_gives_no_opening_balance_gets_zero(session: Session) -> None:
+    # A script or an old version of the app can write a row without the column.
+    account_id = (
+        session.connection()
+        .execute(
+            text(
+                "INSERT INTO account (id, created_at, name, type, currency) "
+                "VALUES (gen_random_uuid(), now(), 'Everyday', 'current', 'EUR') RETURNING id"
+            )
+        )
+        .scalar_one()
+    )
+
+    assert session.exec(select(Account).where(Account.id == account_id)).one().opening_balance == 0
+
+
+# The largest and the smallest value of a 64-bit integer.
+@pytest.mark.parametrize("opening_balance", [10000, -25000, 2**63 - 1, -(2**63)])
+def test_the_database_keeps_an_opening_balance_with_a_sign(session: Session, opening_balance: int) -> None:
+    account = Account(name="Card", type=AccountType.CREDIT_CARD, currency="EUR", opening_balance=opening_balance)
+    session.add(account)
+    session.flush()
+    account_id = account.id
+    session.expire_all()
+
+    assert session.exec(select(Account).where(Account.id == account_id)).one().opening_balance == opening_balance
