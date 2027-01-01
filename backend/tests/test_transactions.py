@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import func
 from sqlmodel import Session, select
 
+from app.main import app
 from app.models.account import AccountRole
 from app.models.transaction import Transaction
 
@@ -43,6 +44,8 @@ COUNTER_AMOUNT_REFUSED = {"detail": "The two accounts have the same currency, so
 NO_CATEGORY_FOR_A_TRANSFER = {"detail": "A transfer has no category."}
 # The ID of a counter account in a body that the app refuses before it looks for the account.
 COUNTER = str(uuid.uuid4())
+# The list of the transactions of all the accounts of the signed-in person.
+LIST = "/api/v1/transactions"
 
 
 def problems_of(response: httpx2.Response) -> list[tuple[list[str], str]]:
@@ -92,6 +95,25 @@ def make_category(browser: TestClient, name: str, kind: str = "expense", parent_
     response = browser.post("/api/v1/categories", json={"name": name, "kind": kind, "parent_id": parent_id})
     category_id: str = response.json()["id"]
     return category_id
+
+
+def make_transaction(browser: TestClient, transactions: str, **values: Any) -> str:
+    """Record a transaction in the account of the path for the signed-in person, and give its ID.
+
+    With no values, it is an expense of 12.50 on 2027-01-15.
+    """
+    transaction_id: str = browser.post(transactions, json=LUNCH | values).json()["id"]
+    return transaction_id
+
+
+def listed(browser: TestClient, **values: Any) -> list[str]:
+    """Give the ID of each transaction in a page of the list of the signed-in person, in the order of the list.
+
+    The values are the filters and the page, as they are in the URL.
+    """
+    response = browser.get(LIST, params=values)
+    assert response.status_code == 200, response.text
+    return [item["id"] for item in response.json()["items"]]
 
 
 def test_a_writer_records_an_expense_with_a_category_and_reads_it_back_with_the_name_of_the_category(
@@ -1038,3 +1060,436 @@ def test_the_delete_of_the_counter_account_removes_the_transfer(
     assert browser.get(f"{everyday}/{transfer['id']}").json() == NO_TRANSACTION
     # The money that left the first account with the transfer is there again.
     assert balance_of(browser, everyday) == 0
+
+
+def test_the_list_has_the_transactions_of_two_accounts_of_the_person_from_the_newest(
+    browser: TestClient, sign_in: Callable[[], httpx2.Response]
+) -> None:
+    sign_in()
+    everyday = make_account(browser)
+    cash = make_account(browser, "Cash")
+    groceries = make_category(browser, "Groceries", parent_id=make_category(browser, "Nutrition"))
+    oldest = make_transaction(browser, everyday, date="2027-01-03", category_id=groceries)
+    newest = make_transaction(browser, cash, date="2027-01-20", description="Taxi")
+    middle = make_transaction(browser, everyday, date="2027-01-10", kind="income")
+    # The same day as the one before. The one that the person recorded last comes first.
+    middle_later = make_transaction(browser, cash, date="2027-01-10")
+
+    response = browser.get(LIST)
+
+    assert response.status_code == 200
+    assert response.json() == {
+        # Each transaction is the same as the route of one transaction gives it.
+        "items": [
+            browser.get(f"{cash}/{newest}").json(),
+            browser.get(f"{cash}/{middle_later}").json(),
+            browser.get(f"{everyday}/{middle}").json(),
+            browser.get(f"{everyday}/{oldest}").json(),
+        ],
+        "total": 4,
+    }
+    assert response.json()["items"][3]["category"] == {"id": groceries, "name": "Groceries", "parent_name": "Nutrition"}
+
+
+def test_the_list_of_a_person_with_no_transactions_is_an_empty_page(
+    browser: TestClient, sign_in: Callable[[], httpx2.Response]
+) -> None:
+    sign_in()
+    make_account(browser)
+
+    response = browser.get(LIST)
+
+    assert (response.status_code, response.json()) == (200, {"items": [], "total": 0})
+
+
+def test_the_list_has_no_transaction_of_an_account_that_the_person_cannot_see(
+    browser: TestClient,
+    sign_in: Callable[[], httpx2.Response],
+    sign_in_as_grace: Callable[[], None],
+    sign_in_as_ada: Callable[[], None],
+) -> None:
+    sign_in()
+    of_ada = make_transaction(browser, make_account(browser))
+
+    sign_in_as_grace()
+    nothing_yet = browser.get(LIST).json()
+    of_grace = make_transaction(browser, make_account(browser, "Pocket"))
+
+    assert nothing_yet == {"items": [], "total": 0}
+    assert (listed(browser), browser.get(LIST).json()["total"]) == ([of_grace], 1)
+    sign_in_as_ada()
+    assert (listed(browser), browser.get(LIST).json()["total"]) == ([of_ada], 1)
+
+
+@pytest.mark.parametrize("role", AccountRole)
+def test_the_list_of_a_second_member_has_the_transactions_of_a_shared_account(
+    browser: TestClient,
+    sign_in: Callable[[], httpx2.Response],
+    join_as_grace: Callable[[str, AccountRole], None],
+    role: AccountRole,
+) -> None:
+    sign_in()
+    everyday = make_account(browser)
+    shared = make_transaction(browser, everyday)
+    # The second person does not join this account.
+    make_transaction(browser, make_account(browser, "Cash"))
+    as_ada_reads_it = browser.get(f"{everyday}/{shared}").json()
+
+    join_as_grace(account_id_of(everyday), role)
+
+    assert browser.get(LIST).json() == {"items": [as_ada_reads_it], "total": 1}
+
+
+def test_a_transfer_between_two_accounts_of_the_person_is_in_the_list_one_time(
+    browser: TestClient, sign_in: Callable[[], httpx2.Response]
+) -> None:
+    sign_in()
+    _, _, transfer = make_transfer(browser)
+
+    assert browser.get(LIST).json() == {"items": [transfer], "total": 1}
+
+
+@pytest.mark.parametrize("role", AccountRole)
+def test_the_list_of_a_member_of_only_the_counter_account_has_the_transfer(
+    browser: TestClient,
+    sign_in: Callable[[], httpx2.Response],
+    join_as_grace: Callable[[str, AccountRole], None],
+    role: AccountRole,
+) -> None:
+    sign_in()
+    _, rainy_day, transfer = make_transfer(browser)
+
+    join_as_grace(account_id_of(rainy_day), role)
+
+    # The person is a member of the counter account, so its name is there.
+    assert browser.get(LIST).json() == {"items": [transfer], "total": 1}
+
+
+def test_the_list_of_a_member_of_only_the_first_account_has_the_transfer_with_no_name_of_the_counter_account(
+    browser: TestClient, sign_in: Callable[[], httpx2.Response], join_as_grace: Callable[[str, AccountRole], None]
+) -> None:
+    sign_in()
+    everyday, _, transfer = make_transfer(browser)
+
+    join_as_grace(account_id_of(everyday), AccountRole.READER)
+
+    assert browser.get(LIST).json() == {"items": [transfer | {"counter_account_name": None}], "total": 1}
+
+
+def test_the_account_filter_gives_the_transactions_of_one_account_with_its_transfers(
+    browser: TestClient, sign_in: Callable[[], httpx2.Response]
+) -> None:
+    sign_in()
+    everyday, rainy_day, sent = make_transfer(browser)
+    cash = make_account(browser, "Cash")
+    expense = make_transaction(browser, everyday, date="2027-01-20")
+    make_transaction(browser, cash)
+    received = make_transaction(
+        browser, cash, kind="transfer", counter_account_id=account_id_of(everyday), date="2027-01-10"
+    )
+    make_transaction(browser, cash, kind="transfer", counter_account_id=account_id_of(rainy_day))
+
+    response = browser.get(LIST, params={"account_id": account_id_of(everyday)})
+
+    # A transfer matches when the account sends it, and when the account receives it.
+    assert [item["id"] for item in response.json()["items"]] == [expense, sent["id"], received]
+    assert response.json()["total"] == 3
+
+
+@pytest.mark.parametrize("kind", ["expense", "income", "transfer"])
+def test_the_kind_filter_gives_the_transactions_of_one_kind(
+    browser: TestClient, sign_in: Callable[[], httpx2.Response], kind: str
+) -> None:
+    sign_in()
+    everyday, _, transfer = make_transfer(browser)
+    of_each_kind = {
+        "expense": make_transaction(browser, everyday),
+        "income": make_transaction(browser, everyday, kind="income"),
+        "transfer": transfer["id"],
+    }
+
+    assert listed(browser, kind=kind) == [of_each_kind[kind]]
+
+
+def test_the_filter_of_a_top_category_gives_the_transactions_of_its_children_too(
+    browser: TestClient, sign_in: Callable[[], httpx2.Response]
+) -> None:
+    sign_in()
+    everyday = make_account(browser)
+    nutrition = make_category(browser, "Nutrition")
+    groceries = make_category(browser, "Groceries", parent_id=nutrition)
+    restaurants = make_category(browser, "Restaurants", parent_id=nutrition)
+    lodging = make_category(browser, "Lodging")
+    in_the_top = make_transaction(browser, everyday, category_id=nutrition, date="2027-01-01")
+    market = make_transaction(browser, everyday, category_id=groceries, date="2027-01-02")
+    dinner = make_transaction(browser, everyday, category_id=restaurants, date="2027-01-03")
+    make_transaction(browser, everyday, category_id=lodging)
+    make_transaction(browser, everyday, category_id=make_category(browser, "Rent", parent_id=lodging))
+    make_transaction(browser, everyday)
+
+    assert listed(browser, category_id=nutrition) == [dinner, market, in_the_top]
+    # A child matches only its own transactions.
+    assert listed(browser, category_id=groceries) == [market]
+    assert browser.get(LIST, params={"category_id": nutrition}).json()["total"] == 3
+
+
+def test_the_filter_of_a_category_that_does_not_exist_gives_an_empty_page(
+    browser: TestClient, sign_in: Callable[[], httpx2.Response]
+) -> None:
+    sign_in()
+    make_transaction(browser, make_account(browser))
+
+    response = browser.get(LIST, params={"category_id": str(uuid.uuid4())})
+
+    assert (response.status_code, response.json()) == (200, {"items": [], "total": 0})
+
+
+@pytest.mark.parametrize(
+    ("dates", "days"),
+    [
+        ({"from": "2027-01-10"}, ["2027-01-20", "2027-01-11", "2027-01-10"]),
+        ({"to": "2027-01-10"}, ["2027-01-10", "2027-01-09"]),
+        ({"from": "2027-01-10", "to": "2027-01-11"}, ["2027-01-11", "2027-01-10"]),
+        ({"from": "2027-01-10", "to": "2027-01-10"}, ["2027-01-10"]),
+        ({"from": "2027-01-12", "to": "2027-01-19"}, []),
+        ({"from": "2027-01-11", "to": "2027-01-10"}, []),
+    ],
+)
+def test_the_date_filters_give_the_transactions_from_the_first_day_to_the_last_day_with_the_two_days(
+    browser: TestClient, sign_in: Callable[[], httpx2.Response], dates: dict[str, str], days: list[str]
+) -> None:
+    sign_in()
+    everyday = make_account(browser)
+    for day in ("2027-01-09", "2027-01-10", "2027-01-11", "2027-01-20"):
+        make_transaction(browser, everyday, date=day)
+
+    response = browser.get(LIST, params=dates)
+
+    assert [item["date"] for item in response.json()["items"]] == days
+    assert response.json()["total"] == len(days)
+
+
+@pytest.mark.parametrize(
+    ("limits", "amounts"),
+    [
+        ({"min_amount": 200}, [200, 201, 5000]),
+        ({"max_amount": 200}, [199, 200]),
+        ({"min_amount": 200, "max_amount": 201}, [200, 201]),
+        ({"min_amount": 200, "max_amount": 200}, [200]),
+        ({"min_amount": 0}, [199, 200, 201, 5000]),
+        ({"min_amount": 201, "max_amount": 200}, []),
+    ],
+)
+def test_the_amount_filters_give_the_transactions_from_the_smallest_to_the_largest_amount_with_the_two_amounts(
+    browser: TestClient, sign_in: Callable[[], httpx2.Response], limits: dict[str, int], amounts: list[int]
+) -> None:
+    sign_in()
+    everyday = make_account(browser)
+    for amount in (199, 200, 201, 5000):
+        make_transaction(browser, everyday, amount=amount)
+
+    response = browser.get(LIST, params=limits)
+
+    assert sorted(item["amount"] for item in response.json()["items"]) == amounts
+    assert response.json()["total"] == len(amounts)
+
+
+@pytest.mark.parametrize("q", ["market", "MARKET", "ers mar", " Market ", "50%"])
+def test_the_search_finds_a_text_in_the_description_and_ignores_the_case_of_the_letters(
+    browser: TestClient, sign_in: Callable[[], httpx2.Response], q: str
+) -> None:
+    sign_in()
+    everyday = make_account(browser)
+    found = make_transaction(browser, everyday, description="Farmers Market, 50% off")
+    make_transaction(browser, everyday, description="Bus")
+    make_transaction(browser, everyday)
+
+    assert listed(browser, q=q) == [found]
+
+
+def test_the_search_finds_nothing_for_a_text_that_no_description_has(
+    browser: TestClient, sign_in: Callable[[], httpx2.Response]
+) -> None:
+    sign_in()
+    # The search reads only the description, and not the name of the account or of the category.
+    make_transaction(
+        browser, make_account(browser), description="Market", category_id=make_category(browser, "Nutrition")
+    )
+
+    for q in ("markets", "Everyday", "Nutrition", "%", "_"):
+        assert browser.get(LIST, params={"q": q}).json() == {"items": [], "total": 0}, q
+
+
+def test_two_filters_together_give_the_transactions_that_match_the_two(
+    browser: TestClient, sign_in: Callable[[], httpx2.Response]
+) -> None:
+    sign_in()
+    everyday = make_account(browser)
+    cash = make_account(browser, "Cash")
+    nutrition = make_category(browser, "Nutrition")
+    market = {"description": "Market", "category_id": nutrition, "date": "2027-01-10", "amount": 100}
+    both = make_transaction(browser, everyday, **market)
+    make_transaction(browser, cash, **market)
+    make_transaction(browser, everyday, **market | {"description": "Bus"})
+    make_transaction(browser, everyday, **market | {"category_id": None})
+    make_transaction(browser, everyday, **market | {"date": "2027-01-20"})
+    make_transaction(browser, everyday, **market | {"amount": 900})
+    make_transaction(browser, everyday, kind="income", description="Market refund", date="2027-01-10", amount=100)
+
+    assert len(listed(browser, q="market")) == 6
+    assert len(listed(browser, q="market", kind="expense")) == 5
+    assert len(listed(browser, q="market", kind="expense", account_id=account_id_of(everyday))) == 4
+    assert listed(
+        browser,
+        q="market",
+        kind="expense",
+        account_id=account_id_of(everyday),
+        category_id=nutrition,
+        to="2027-01-15",
+        max_amount=500,
+    ) == [both]
+
+
+def test_the_pages_of_the_list_have_no_transaction_missing_and_no_transaction_twice(
+    browser: TestClient, sign_in: Callable[[], httpx2.Response]
+) -> None:
+    sign_in()
+    everyday = make_account(browser)
+    # Five of the seven have the same day.
+    recorded = [make_transaction(browser, everyday, date=f"2027-01-{10 + number // 5}") for number in range(7)]
+
+    pages = [browser.get(LIST, params={"limit": 3, "offset": offset}).json() for offset in (0, 3, 6, 9)]
+
+    assert [len(page["items"]) for page in pages] == [3, 3, 1, 0]
+    assert [page["total"] for page in pages] == [7, 7, 7, 7]
+    in_the_pages = [item["id"] for page in pages for item in page["items"]]
+    assert in_the_pages == listed(browser)
+    assert sorted(in_the_pages) == sorted(recorded)
+
+
+def test_a_page_has_50_transactions_when_the_client_gives_no_limit(
+    browser: TestClient, sign_in: Callable[[], httpx2.Response]
+) -> None:
+    sign_in()
+    everyday = make_account(browser)
+    for _ in range(51):
+        make_transaction(browser, everyday)
+
+    first_page = browser.get(LIST).json()
+
+    assert (len(first_page["items"]), first_page["total"]) == (50, 51)
+    assert len(listed(browser, offset=50)) == 1
+    # The largest page.
+    assert len(listed(browser, limit=200)) == 51
+
+
+def test_the_list_answers_404_for_the_filter_of_an_account_that_the_person_cannot_see(
+    browser: TestClient,
+    sign_in: Callable[[], httpx2.Response],
+    sign_in_as_grace: Callable[[], None],
+) -> None:
+    sign_in()
+    of_ada = make_account(browser)
+    make_transaction(browser, of_ada)
+
+    sign_in_as_grace()
+    of_a_different_person = browser.get(LIST, params={"account_id": account_id_of(of_ada)})
+    of_nobody = browser.get(LIST, params={"account_id": str(uuid.uuid4())})
+
+    # The answer is the same for the two, so a stranger does not learn that an account exists.
+    assert (of_a_different_person.status_code, of_a_different_person.json()) == (404, NO_ACCOUNT)
+    assert (of_nobody.status_code, of_nobody.json()) == (404, NO_ACCOUNT)
+
+
+def test_the_list_answers_404_for_the_filter_of_a_counter_account_that_the_person_cannot_see(
+    browser: TestClient, sign_in: Callable[[], httpx2.Response], join_as_grace: Callable[[str, AccountRole], None]
+) -> None:
+    sign_in()
+    everyday, rainy_day, transfer = make_transfer(browser)
+
+    join_as_grace(account_id_of(everyday), AccountRole.READER)
+    response = browser.get(LIST, params={"account_id": account_id_of(rainy_day)})
+
+    # The person sees the transfer, and the ID of its counter account. The account stays closed.
+    assert listed(browser) == [transfer["id"]]
+    assert (response.status_code, response.json()) == (404, NO_ACCOUNT)
+
+
+@pytest.mark.parametrize(
+    ("name", "value", "message"),
+    [
+        ("kind", "refund", "Input should be 'expense', 'income' or 'transfer'"),
+        ("limit", "0", "Input should be greater than or equal to 1"),
+        ("limit", "201", "Input should be less than or equal to 200"),
+        ("offset", "-1", "Input should be greater than or equal to 0"),
+        ("offset", str(2**63), f"Input should be less than or equal to {2**63 - 1}"),
+        ("from", "0", "Input should be a valid date in the format YYYY-MM-DD"),
+        ("from", "2027-01-15T00:00:00", "Input should be a valid date in the format YYYY-MM-DD"),
+        ("to", "15/01/2027", "Input should be a valid date in the format YYYY-MM-DD"),
+        ("min_amount", "-1", "Input should be greater than or equal to 0"),
+        ("max_amount", "12.5", "Input should be a valid integer, unable to parse string as an integer"),
+        ("max_amount", str(2**63), f"Input should be less than or equal to {2**63 - 1}"),
+        ("q", "", "String should have at least 1 character"),
+        ("q", "a" * 201, "String should have at most 200 characters"),
+        # A value with a name that is not in the list is refused, and not ignored.
+        ("category", str(uuid.uuid4()), "Extra inputs are not permitted"),
+        ("date_from", "2027-01-15", "Extra inputs are not permitted"),
+        ("page", "2", "Extra inputs are not permitted"),
+    ],
+)
+def test_the_list_answers_422_with_a_clear_message_for_a_wrong_value(
+    browser: TestClient, sign_in: Callable[[], httpx2.Response], name: str, value: str, message: str
+) -> None:
+    sign_in()
+
+    response = browser.get(LIST, params={name: value})
+
+    assert response.status_code == 422
+    assert problems_of(response) == [(["query", name], message)]
+
+
+@pytest.mark.parametrize("name", ["account_id", "category_id"])
+def test_the_list_answers_422_for_an_id_that_is_not_a_uuid(
+    browser: TestClient, sign_in: Callable[[], httpx2.Response], name: str
+) -> None:
+    sign_in()
+
+    response = browser.get(LIST, params={name: "everyday"})
+
+    assert response.status_code == 422
+    assert [problem["loc"] for problem in response.json()["detail"]] == [["query", name]]
+
+
+def test_the_list_answers_401_when_nobody_is_signed_in_and_after_the_sign_out(
+    browser: TestClient, sign_in: Callable[[], httpx2.Response]
+) -> None:
+    before_the_sign_in = browser.get(LIST)
+    sign_in()
+    signed_in = browser.get(LIST)
+    browser.post("/api/auth/google/logout")
+
+    assert (before_the_sign_in.status_code, signed_in.status_code, browser.get(LIST).status_code) == (401, 200, 401)
+
+
+def test_the_docs_of_the_list_tell_each_value_of_the_query_with_the_name_that_a_client_uses() -> None:
+    operation = app.openapi()["paths"][LIST]["get"]
+    parameters = {parameter["name"]: parameter for parameter in operation["parameters"]}
+
+    assert list(parameters) == [
+        "account_id",
+        "kind",
+        "category_id",
+        "from",
+        "to",
+        "min_amount",
+        "max_amount",
+        "q",
+        "limit",
+        "offset",
+    ]
+    assert {(parameter["in"], parameter["required"]) for parameter in parameters.values()} == {("query", False)}
+    assert [name for name, parameter in parameters.items() if not parameter.get("description")] == []
+    limit = parameters["limit"]["schema"]
+    assert (limit["default"], limit["minimum"], limit["maximum"]) == (50, 1, 200)
+    assert parameters["offset"]["schema"]["default"] == 0
+    assert operation["responses"].keys() == {"200", "401", "403", "404", "409", "422"}

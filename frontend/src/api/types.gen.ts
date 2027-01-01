@@ -299,6 +299,22 @@ export type TransactionCreate = {
 export type TransactionKind = 'expense' | 'income' | 'transfer';
 
 /**
+ * TransactionPage
+ *
+ * One page of the list of the transactions.
+ */
+export type TransactionPage = {
+    /**
+     * Items
+     */
+    items: Array<TransactionPublic>;
+    /**
+     * Total
+     */
+    total: number;
+};
+
+/**
  * TransactionPublic
  *
  * What a client learns about one transaction.
@@ -1263,3 +1279,105 @@ export type TransactionsUpdateResponses = {
 };
 
 export type TransactionsUpdateResponse = TransactionsUpdateResponses[keyof TransactionsUpdateResponses];
+
+export type TransactionsListAllData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Account Id
+         *
+         * Give only the transactions of this account. A transfer matches when this is its account or its counter account.
+         */
+        account_id?: string | null;
+        /**
+         * Kind
+         *
+         * Give only the transactions of this kind.
+         */
+        kind?: TransactionKind | null;
+        /**
+         * Category Id
+         *
+         * Give only the transactions with this category. A top category matches the transactions of its children too.
+         */
+        category_id?: string | null;
+        /**
+         * From
+         *
+         * The first day of the list, for example `2027-01-15`. The day itself is in the list.
+         */
+        from?: string | null;
+        /**
+         * To
+         *
+         * The last day of the list, for example `2027-01-31`. The day itself is in the list.
+         */
+        to?: string | null;
+        /**
+         * Min Amount
+         *
+         * The smallest amount of the list, as an integer of minor units, for example cents. The amount itself is in the list. The filter compares the number only, and not the currency. For a transfer, it compares `amount`, and not `counter_amount`.
+         */
+        min_amount?: number | null;
+        /**
+         * Max Amount
+         *
+         * The largest amount of the list. The amount itself is in the list. See `min_amount`.
+         */
+        max_amount?: number | null;
+        /**
+         * Q
+         *
+         * Give only the transactions with this text in the description. The case of the letters makes no difference.
+         */
+        q?: string | null;
+        /**
+         * Limit
+         *
+         * The number of the transactions in a page.
+         */
+        limit?: number;
+        /**
+         * Offset
+         *
+         * The number of the transactions before the first one of the page.
+         */
+        offset?: number;
+    };
+    url: '/api/v1/transactions';
+};
+
+export type TransactionsListAllErrors = {
+    /**
+     * Nobody is signed in.
+     */
+    401: unknown;
+    /**
+     * The sign-in gave no verified email address.
+     */
+    403: unknown;
+    /**
+     * The person has no account with the ID of the `account_id` filter.
+     */
+    404: unknown;
+    /**
+     * A different user has the email address of the sign-in.
+     */
+    409: unknown;
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type TransactionsListAllError = TransactionsListAllErrors[keyof TransactionsListAllErrors];
+
+export type TransactionsListAllResponses = {
+    /**
+     * Successful Response
+     */
+    200: TransactionPage;
+};
+
+export type TransactionsListAllResponse = TransactionsListAllResponses[keyof TransactionsListAllResponses];

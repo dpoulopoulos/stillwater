@@ -36,6 +36,7 @@ def test_no_operation_id_has_the_path_or_the_method() -> None:
         "transactions-get",
         "transactions-update",
         "transactions-delete",
+        "transactions-list_all",
     }
 
 
