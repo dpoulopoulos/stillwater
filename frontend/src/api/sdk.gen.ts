@@ -2,7 +2,7 @@
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { AccountsAddMemberData, AccountsAddMemberErrors, AccountsAddMemberResponses, AccountsCreateData, AccountsCreateErrors, AccountsCreateResponses, AccountsDeleteData, AccountsDeleteErrors, AccountsDeleteResponses, AccountsGetData, AccountsGetErrors, AccountsGetResponses, AccountsListAllData, AccountsListAllErrors, AccountsListAllResponses, AccountsListMembersData, AccountsListMembersErrors, AccountsListMembersResponses, AccountsRemoveMemberData, AccountsRemoveMemberErrors, AccountsRemoveMemberResponses, AccountsUpdateData, AccountsUpdateErrors, AccountsUpdateMemberData, AccountsUpdateMemberErrors, AccountsUpdateMemberResponses, AccountsUpdateResponses, HealthCheckData, HealthCheckResponses, UsersMeData, UsersMeErrors, UsersMeResponses } from './types.gen';
+import type { AccountsAddMemberData, AccountsAddMemberErrors, AccountsAddMemberResponses, AccountsCreateData, AccountsCreateErrors, AccountsCreateResponses, AccountsDeleteData, AccountsDeleteErrors, AccountsDeleteResponses, AccountsGetData, AccountsGetErrors, AccountsGetResponses, AccountsListAllData, AccountsListAllErrors, AccountsListAllResponses, AccountsListMembersData, AccountsListMembersErrors, AccountsListMembersResponses, AccountsRemoveMemberData, AccountsRemoveMemberErrors, AccountsRemoveMemberResponses, AccountsUpdateData, AccountsUpdateErrors, AccountsUpdateMemberData, AccountsUpdateMemberErrors, AccountsUpdateMemberResponses, AccountsUpdateResponses, CategoriesCreateData, CategoriesCreateErrors, CategoriesCreateResponses, CategoriesDeleteData, CategoriesDeleteErrors, CategoriesDeleteResponses, CategoriesListAllData, CategoriesListAllErrors, CategoriesListAllResponses, CategoriesUpdateData, CategoriesUpdateErrors, CategoriesUpdateResponses, HealthCheckData, HealthCheckResponses, UsersMeData, UsersMeErrors, UsersMeResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -167,6 +167,75 @@ export const accountsRemoveMember = <ThrowOnError extends boolean = false>(optio
  */
 export const accountsUpdateMember = <ThrowOnError extends boolean = false>(options: Options<AccountsUpdateMemberData, ThrowOnError>): RequestResult<AccountsUpdateMemberResponses, AccountsUpdateMemberErrors, ThrowOnError> => (options.client ?? client).patch<AccountsUpdateMemberResponses, AccountsUpdateMemberErrors, ThrowOnError>({
     url: '/api/v1/accounts/{account_id}/members/{user_id}',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * List All
+ *
+ * Return the categories of the signed-in person as a tree.
+ *
+ * The list has the top categories, and each top category has its children. Each level is in the
+ * order of the names. A child has the kind of its parent, so `kind` keeps or removes a full branch.
+ */
+export const categoriesListAll = <ThrowOnError extends boolean = false>(options?: Options<CategoriesListAllData, ThrowOnError>): RequestResult<CategoriesListAllResponses, CategoriesListAllErrors, ThrowOnError> => (options?.client ?? client).get<CategoriesListAllResponses, CategoriesListAllErrors, ThrowOnError>({ url: '/api/v1/categories', ...options });
+
+/**
+ * Create
+ *
+ * Make a category for the signed-in person.
+ *
+ * Without `parent_id`, the category is a top category. With `parent_id`, it is a child of that top
+ * category. The spaces at the two ends of the name go.
+ *
+ * The answer is 422 when the name is empty or longer than 100 characters, or when the kind is not in
+ * the list. The answer is also 422 when the kind is not the kind of the parent, and when the parent
+ * is a child itself: there are only two levels.
+ *
+ * The answer is 404 when the parent does not exist, and also when it is the category of a different
+ * person.
+ *
+ * The answer is 409 when a category with the same parent already has the name. The case of the
+ * letters makes no difference. For this rule, all the top categories have the same parent, also when
+ * their kinds are different.
+ */
+export const categoriesCreate = <ThrowOnError extends boolean = false>(options: Options<CategoriesCreateData, ThrowOnError>): RequestResult<CategoriesCreateResponses, CategoriesCreateErrors, ThrowOnError> => (options.client ?? client).post<CategoriesCreateResponses, CategoriesCreateErrors, ThrowOnError>({
+    url: '/api/v1/categories',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Delete
+ *
+ * Remove a category of the signed-in person.
+ *
+ * The answer is 409 when the category has children. Delete the children first.
+ *
+ * The answer is 404 when the category does not exist, and also when it is the category of a
+ * different person.
+ */
+export const categoriesDelete = <ThrowOnError extends boolean = false>(options: Options<CategoriesDeleteData, ThrowOnError>): RequestResult<CategoriesDeleteResponses, CategoriesDeleteErrors, ThrowOnError> => (options.client ?? client).delete<CategoriesDeleteResponses, CategoriesDeleteErrors, ThrowOnError>({ url: '/api/v1/categories/{category_id}', ...options });
+
+/**
+ * Update
+ *
+ * Change the name of a category. The rules for the name are the same as for a new category.
+ *
+ * The kind and the parent cannot change. The answer is 422 when the body has a field that is not `name`.
+ *
+ * The answer is 404 when the category does not exist, and also when it is the category of a
+ * different person. The answer is 409 when a different category with the same parent has the name.
+ */
+export const categoriesUpdate = <ThrowOnError extends boolean = false>(options: Options<CategoriesUpdateData, ThrowOnError>): RequestResult<CategoriesUpdateResponses, CategoriesUpdateErrors, ThrowOnError> => (options.client ?? client).patch<CategoriesUpdateResponses, CategoriesUpdateErrors, ThrowOnError>({
+    url: '/api/v1/categories/{category_id}',
     ...options,
     headers: {
         'Content-Type': 'application/json',

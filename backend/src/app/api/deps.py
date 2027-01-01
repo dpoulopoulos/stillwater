@@ -12,6 +12,7 @@ from app.repositories.account_member import AccountMemberRepository
 from app.repositories.category import CategoryRepository
 from app.repositories.user import UserRepository
 from app.services.account import AccountService
+from app.services.category import CategoryService
 from app.services.user import UserService
 
 
@@ -88,3 +89,11 @@ def get_account_service(
 
 
 AccountServiceDep = Annotated[AccountService, Depends(get_account_service)]
+
+
+def get_category_service(session: SessionDep, category_repository: CategoryRepositoryDep) -> CategoryService:
+    """Give a category service that uses the session of the request."""
+    return CategoryService(session, category_repository)
+
+
+CategoryServiceDep = Annotated[CategoryService, Depends(get_category_service)]

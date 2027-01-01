@@ -569,6 +569,236 @@
           }
         }
       }
+    },
+    "/api/v1/categories": {
+      "get": {
+        "tags": [
+          "categories"
+        ],
+        "summary": "List All",
+        "description": "Return the categories of the signed-in person as a tree.\n\nThe list has the top categories, and each top category has its children. Each level is in the\norder of the names. A child has the kind of its parent, so `kind` keeps or removes a full branch.",
+        "operationId": "categories-list_all",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/CategoryKind"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Give only the categories of this kind.",
+              "title": "Kind"
+            },
+            "description": "Give only the categories of this kind."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/TopCategoryPublic"
+                  },
+                  "title": "Response Categories-List All"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Nobody is signed in."
+          },
+          "403": {
+            "description": "The sign-in gave no verified email address."
+          },
+          "409": {
+            "description": "A different user has the email address of the sign-in."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "categories"
+        ],
+        "summary": "Create",
+        "description": "Make a category for the signed-in person.\n\nWithout `parent_id`, the category is a top category. With `parent_id`, it is a child of that top\ncategory. The spaces at the two ends of the name go.\n\nThe answer is 422 when the name is empty or longer than 100 characters, or when the kind is not in\nthe list. The answer is also 422 when the kind is not the kind of the parent, and when the parent\nis a child itself: there are only two levels.\n\nThe answer is 404 when the parent does not exist, and also when it is the category of a different\nperson.\n\nThe answer is 409 when a category with the same parent already has the name. The case of the\nletters makes no difference. For this rule, all the top categories have the same parent, also when\ntheir kinds are different.",
+        "operationId": "categories-create",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CategoryCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CategoryPublic"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Nobody is signed in."
+          },
+          "403": {
+            "description": "The sign-in gave no verified email address."
+          },
+          "409": {
+            "description": "A different user has the email address of the sign-in, or a category with the same parent already has the name."
+          },
+          "404": {
+            "description": "The person has no category with the ID of the parent."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/categories/{category_id}": {
+      "patch": {
+        "tags": [
+          "categories"
+        ],
+        "summary": "Update",
+        "description": "Change the name of a category. The rules for the name are the same as for a new category.\n\nThe kind and the parent cannot change. The answer is 422 when the body has a field that is not `name`.\n\nThe answer is 404 when the category does not exist, and also when it is the category of a\ndifferent person. The answer is 409 when a different category with the same parent has the name.",
+        "operationId": "categories-update",
+        "parameters": [
+          {
+            "name": "category_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Category Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CategoryUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CategoryPublic"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Nobody is signed in."
+          },
+          "403": {
+            "description": "The sign-in gave no verified email address."
+          },
+          "409": {
+            "description": "A different user has the email address of the sign-in, or a category with the same parent already has the name."
+          },
+          "404": {
+            "description": "The person has no category with this ID."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "categories"
+        ],
+        "summary": "Delete",
+        "description": "Remove a category of the signed-in person.\n\nThe answer is 409 when the category has children. Delete the children first.\n\nThe answer is 404 when the category does not exist, and also when it is the category of a\ndifferent person.",
+        "operationId": "categories-delete",
+        "parameters": [
+          {
+            "name": "category_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Category Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Nobody is signed in."
+          },
+          "403": {
+            "description": "The sign-in gave no verified email address."
+          },
+          "409": {
+            "description": "A different user has the email address of the sign-in, or the category has children."
+          },
+          "404": {
+            "description": "The person has no category with this ID."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -757,6 +987,106 @@
         "title": "AccountUpdate",
         "description": "What a client sends to change an account. A field with no value, or with null, stays as it is.\n\nThe rules for the values are the same as for a new account."
       },
+      "CategoryCreate": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/CategoryKind"
+          },
+          "parent_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "kind"
+        ],
+        "title": "CategoryCreate",
+        "description": "What a client sends to make a category. Values that break a rule do not make this object."
+      },
+      "CategoryKind": {
+        "type": "string",
+        "enum": [
+          "expense",
+          "income"
+        ],
+        "title": "CategoryKind"
+      },
+      "CategoryPublic": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/CategoryKind"
+          },
+          "parent_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Id"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "kind",
+          "parent_id",
+          "created_at"
+        ],
+        "title": "CategoryPublic",
+        "description": "What a client learns about one category."
+      },
+      "CategoryUpdate": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Name"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "title": "CategoryUpdate",
+        "description": "What a client sends to change a category. Only the name can change."
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -769,6 +1099,57 @@
         },
         "type": "object",
         "title": "HTTPValidationError"
+      },
+      "TopCategoryPublic": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/CategoryKind"
+          },
+          "parent_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Id"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "children": {
+            "items": {
+              "$ref": "#/components/schemas/CategoryPublic"
+            },
+            "type": "array",
+            "title": "Children"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "kind",
+          "parent_id",
+          "created_at",
+          "children"
+        ],
+        "title": "TopCategoryPublic",
+        "description": "A top category with its children, as the list of the categories gives it."
       },
       "UserPublic": {
         "properties": {
